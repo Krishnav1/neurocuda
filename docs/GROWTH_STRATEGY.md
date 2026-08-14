@@ -1,5 +1,7 @@
 # NeuroCUDA — Growth & Market Presence Strategy (June 2026)
 
+> **Superseded for current priorities:** [`MARKET_RESEARCH_AUG2026.md`](MARKET_RESEARCH_AUG2026.md) (14 August 2026). Join ONM / ship a 5-minute demo before another paper.
+
 ## Current State Assessment
 
 **What we have:**

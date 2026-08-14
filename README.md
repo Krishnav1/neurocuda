@@ -816,6 +816,9 @@ neurocuda/
 │   └── test_lava_equivalence.py     # Loihi 2 neuron math validation
 │
 ├── CLAUDE.md                        # Development rules (honesty, gates)
+├── STRATEGY.md                      # June 2026 strategy (see docs/MARKET_RESEARCH_AUG2026.md)
+├── docs/MARKET_RESEARCH_AUG2026.md  # Current market map and next-build priorities
+├── docs/AFTER_AI_SOLO_BET.md        # After LLMs: physical AI compiler bet
 ├── LICENSE                          # MIT
 └── README.md                        # You are here
 ```
