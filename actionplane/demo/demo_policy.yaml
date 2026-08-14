@@ -1,0 +1,67 @@
+agents:
+  - id: ticket-bot
+    token_env: ACTIONPLANE_TOKEN_TICKET_BOT
+    owner: krishna@example.com
+    daily_budget_usd: 1.00
+    tools: [tickets, payments]
+
+  - id: readonly-bot
+    token_env: ACTIONPLANE_TOKEN_READONLY_BOT
+    owner: ops@example.com
+    daily_budget_usd: 0.20
+    tools: [tickets]
+
+tools:
+  tickets:
+    adapter: http
+    base_url: http://127.0.0.1:9099
+    auth_header: "Bearer ${TICKETS_TOKEN}"
+    actions:
+      comment:
+        method: POST
+        path: /repos/{repo}/issues/{number}/comments
+        json:
+          body: "{body}"
+        cost_usd: 0.02
+        max_per_hour: 4
+        constraints:
+          repo:
+            in: [krishnav1/neurocuda]
+          body:
+            max_len: 2000
+
+      close:
+        method: PATCH
+        path: /repos/{repo}/issues/{number}
+        json:
+          state: closed
+        cost_usd: 0.02
+        max_per_hour: 4
+        constraints:
+          repo:
+            in: [krishnav1/neurocuda]
+
+      repo.delete:
+        method: DELETE
+        path: /repos/{repo}
+        requires_approval: true
+        cost_usd: 0.00
+
+  payments:
+    adapter: http
+    base_url: http://127.0.0.1:9099
+    auth_header: "Bearer ${PAYMENTS_TOKEN}"
+    actions:
+      vendor.payout:
+        method: POST
+        path: /v1/payouts
+        json:
+          vendor_id: "{vendor_id}"
+          amount_usd: "{amount_usd}"
+        cost_from_param: amount_usd
+        max_per_hour: 5
+        constraints:
+          amount_usd:
+            max: 0.75
+          vendor_id:
+            matches: "^vnd_[a-z0-9]{6}$"
