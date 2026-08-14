@@ -1,5 +1,7 @@
 # NeuroCUDA — Comprehensive Strategic Plan (June 2026)
 
+> **Superseded for market positioning:** see [`docs/MARKET_RESEARCH_AUG2026.md`](docs/MARKET_RESEARCH_AUG2026.md) (14 August 2026). This June note is kept as history. It is stale on ROS2 (now in-tree), SpiNNaker-1 / BrainScaleS-2 silicon, and GitHub traction (still ~2 stars).
+
 > **Methodology**: Based on research across 30+ sources covering market forecasts, hardware landscape, software ecosystem, competitive analysis, and developer pain points. All data from 2025-2026 publications.
 
 ---
