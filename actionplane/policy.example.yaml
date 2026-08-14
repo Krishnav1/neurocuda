@@ -1,0 +1,76 @@
+# ActionPlane policy — the whole contract for what agents may do.
+#
+# Agent tokens and tool credentials are read from the environment. Nothing secret
+# belongs in this file, so it can live in git next to the code it governs.
+
+agents:
+  - id: ticket-bot
+    token_env: ACTIONPLANE_TOKEN_TICKET_BOT
+    owner: krishna@example.com
+    daily_budget_usd: 2.00
+    tools: [github, payments]
+
+  - id: readonly-bot
+    token_env: ACTIONPLANE_TOKEN_READONLY_BOT
+    owner: ops@example.com
+    daily_budget_usd: 0.50
+    tools: [github]
+
+tools:
+  github:
+    adapter: http
+    base_url: https://api.github.com
+    auth_header: "Bearer ${GITHUB_TOKEN}"
+    actions:
+      issues.comment:
+        method: POST
+        path: /repos/{repo}/issues/{number}/comments
+        json:
+          body: "{body}"
+        cost_usd: 0.002
+        max_per_hour: 20
+        constraints:
+          repo:
+            in: [krishnav1/neurocuda]
+          body:
+            max_len: 4000
+
+      issues.close:
+        method: PATCH
+        path: /repos/{repo}/issues/{number}
+        json:
+          state: closed
+        cost_usd: 0.002
+        max_per_hour: 10
+        constraints:
+          repo:
+            in: [krishnav1/neurocuda]
+
+      # Destructive: a human decides, every time, no matter what the model says.
+      repo.delete:
+        method: DELETE
+        path: /repos/{repo}
+        requires_approval: true
+        constraints:
+          repo:
+            in: [krishnav1/sandbox]
+
+  payments:
+    adapter: http
+    base_url: https://payments.internal.example.com
+    auth_header: "Bearer ${PAYMENTS_TOKEN}"
+    actions:
+      # The amount being moved *is* the cost, so the daily budget caps real money.
+      vendor.payout:
+        method: POST
+        path: /v1/payouts
+        json:
+          vendor_id: "{vendor_id}"
+          amount_usd: "{amount_usd}"
+        cost_from_param: amount_usd
+        max_per_hour: 5
+        constraints:
+          amount_usd:
+            max: 1.00
+          vendor_id:
+            matches: "^vnd_[a-z0-9]{6}$"
