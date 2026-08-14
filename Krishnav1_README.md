@@ -22,7 +22,7 @@
 
 | Product | Layer | What It Does | Status |
 |---------|-------|-------------|--------|
-| [**NeuroCUDA**](https://github.com/Krishnav1/neurocuda) | Infrastructure | PyTorch → Neuromorphic compiler. One-line ANN→SNN conversion. Multi-backend deployment (GPU, CPU, Loihi 2, FPGA). Industry's first pip-installable neuromorphic compiler. | `pip install neurocuda` · 94.61% SNN accuracy · MIT |
+| [**NeuroCUDA**](https://github.com/Krishnav1/neurocuda) | Infrastructure | PyTorch → Neuromorphic toolkit. One-line ANN→SNN conversion. Multi-backend deployment (GPU, CPU, Loihi 2 sim, SpiNNaker, FPGA) built on NIR. | `pip install neurocuda` · MIT |
 | [**FinInsight**](https://fininsight.in) | Intelligence | Automated market intelligence engine. Reads NSE/BSE/AMFI daily. Sector rotation, FII/DII flows, regime classification. 11+ years historical data. Zero human commentary. | Live · Updated daily |
 | [**Memoria**](https://memorias.in) | Social | Private photo & memory sharing. AI-organized journals. Collaborative albums. No public feed. No ads. No algorithms. Built on the opposite premise of social media. | Android · Live |
 
@@ -30,7 +30,7 @@
 
 ## 🧠 NeuroCUDA — The Infrastructure Layer
 
-The industry's first open-source, pip-installable compiler for neuromorphic hardware.
+An open-source, PyTorch-first, pip-installable toolkit for ANN→SNN conversion and multi-backend neuromorphic deployment, built on the Neuromorphic Intermediate Representation (NIR).
 
 ```python
 import neurocuda as nc
@@ -41,13 +41,13 @@ nir_graph = nc.to_nir(snn, T=16)           # Export to Loihi 2, SpiNNaker, FPGA
 
 | Metric | Value |
 |--------|-------|
-| SNN Accuracy (NMNIST) | **99.88%** ± 0.02% — beats ANN |
-| SNN Accuracy (CIFAR-10, ResNet-18) | **94.61%** ± 0.14% |
-| Activation Sparsity | **93.7%** |
-| Backends | GPU, CPU, Loihi 2, FPGA, SpiNNaker (via NIR) |
-| PyPI Downloads | [![PyPI](https://img.shields.io/pypi/dm/neurocuda?color=blue)](https://pypi.org/project/neurocuda/) |
-| Models on HuggingFace | [![HF Models](https://img.shields.io/badge/🤗%20Hub-8%20models-yellow)](https://huggingface.co/Krishnav1234) |
-| Tests | 70 passing, 1.95s |
+| ResNet-18 / CIFAR-10 conversion gap | **0.95% ± 0.14%** at T=32 (3 seeds) |
+| Activation Sparsity | **93.67%** (T=32, single seed) |
+| Backends | GPU, CPU, Loihi 2 sim, SpiNNaker, BrainScaleS-2, FPGA (via NIR) |
+| Silicon | SpiNNaker-1 hardware bring-up (2-neuron LIF test) |
+| Tests | 76 passing, 2 skipped (portable suite) |
+
+> Some earlier headline figures (N-MNIST 99.88%, ResNet-18 94.61%) are **provisional** — pending a clean 3-seed, full-test-set re-run. See the [repo README verification note](https://github.com/Krishnav1/neurocuda#results--verification-status).
 
 ---
 

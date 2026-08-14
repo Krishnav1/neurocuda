@@ -29,12 +29,20 @@ jobs:
       - name: Install dependencies
         run: |
           pip install --upgrade pip
-          pip install torch numpy pytest snntorch
-          pip install -e .
+          pip install "torch>=2.0.0" "torchvision>=0.15" --index-url https://download.pytorch.org/whl/cpu
+          pip install -e ".[all]" "pytest>=9.0"
 
-      - name: Run tests
+      - name: Smoke check (import + backends)
         run: |
-          python -m pytest tests/ -v --tb=short
+          python -c "import neurocuda as nc; print('neurocuda', nc.__version__); print('backends', list(nc.list_backends().keys()))"
+
+      - name: Run portable test suite
+        run: |
+          # test_compiler.py and test_loihi_bitaccurate.py require a local CIFAR-10
+          # download + a pretrained checkpoint, so they are excluded from CI.
+          python -m pytest tests/ -v --tb=short \
+            --ignore=tests/test_compiler.py \
+            --ignore=tests/test_loihi_bitaccurate.py
 
   # =========================================================================
   # Lint
@@ -132,7 +140,7 @@ jobs:
 
       - name: Install
         run: |
-          pip install torch numpy snntorch
+          pip install "torch>=2.0.0" --index-url https://download.pytorch.org/whl/cpu
           pip install -e .
 
       - name: Verify hub and imports
