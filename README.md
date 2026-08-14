@@ -2,13 +2,13 @@
 
 **A pip-installable compiler that converts trained PyTorch models to spiking neural networks and deploys them across GPU, CPU, Loihi 2 simulator, SpiNNaker, BrainScaleS-2, and FPGA — through one API call.**
 
-> **Physical silicon confirmed.** SpiNNaker-1 deployment verified on real Manchester hardware — two independent board runs (Job #420148: board 10.11.242.169, 43 chips; Job #420186: board 10.11.196.49, 48 chips), both returning correct spike output on 2026-07-13 and 2026-07-17.
+> **SpiNNaker-1 hardware bring-up confirmed.** A minimal 2-neuron LIF test network ran on two physical Manchester boards via EBRAINS (Job #420148, 2026-07-13; Job #420186, 2026-07-17), each returning the expected spike counts. This validates the software→silicon deployment path. It is a hardware smoke test — a full converted model has **not** yet been run on SpiNNaker silicon.
 
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![Python](https://img.shields.io/badge/python-3.10%2B-blue)](https://python.org)
 [![PyTorch](https://img.shields.io/badge/PyTorch-2.0%2B-orange)](https://pytorch.org)
 [![PyPI](https://img.shields.io/pypi/v/neurocuda?color=blue)](https://pypi.org/project/neurocuda/)
-[![Tests](https://img.shields.io/badge/tests-70%20passed-green)](tests/)
+[![Tests](https://img.shields.io/badge/tests-76%20passed%2C%202%20skipped-green)](tests/)
 [![HuggingFace](https://img.shields.io/badge/🤗-HuggingFace-yellow)](https://huggingface.co/Krishnav1234)
 [![ROS2](https://img.shields.io/badge/ROS2-Jazzy-22314E?logo=ros)](https://docs.ros.org/en/jazzy/)
 [![Docker](https://img.shields.io/badge/Docker-26GB-2496ED?logo=docker)](https://hub.docker.com/)
@@ -46,7 +46,7 @@ Your PyTorch Model  →  neurocuda.convert()  →  Spiking SNN
                                     ▼               ▼               ▼               ▼
                                   GPU             Loihi 2      SpiNNaker-1    BrainScaleS-2
                               (training)      (deployment)      (digital)       (analog)
-                                              [simulator]   [CONFIRMED x2]  [real silicon]
+                                              [simulator]    [HW smoke test] [topology only]
 ```
 
 ### What "Spiking" Means Here
@@ -61,36 +61,42 @@ These are **real** spiking networks — not quantized ANNs, not approximations:
 
 ReLU (`max(0, x)`) and IF neurons (`threshold or 0`) are fundamentally different transfer functions. **Direct replacement destroys accuracy** — a 99% ANN drops to 20% when you swap ReLU → IF.
 
-NeuroCUDA's two-stage pipeline makes this conversion **lossless**:
+NeuroCUDA's two-stage pipeline targets a small conversion gap (≤5%):
 1. **QCFS calibration**: Learns per-channel thresholds that match each layer's activation distribution
 2. **BPTT fine-tuning**: Adapts weights to binary spike dynamics using surrogate gradients
 
-The result: **SNN accuracy matches or beats the original ANN** (verified on NMNIST: 99.88% SNN vs 99.70% ANN).
+Best committed result: a **0.95% ± 0.14% conversion gap at T=32 (3 seeds)** on ResNet-18/CIFAR-10 ([`results/gate3_results.md`](results/gate3_results.md)). A reported N-MNIST result of 99.88% is **not yet backed by a committed multi-seed artifact** and is marked provisional below — see the verification note.
 
 ---
 
-## Verified Results
+## Results & Verification Status
 
-All numbers are on **full test sets** with **≥3 seeds**, honestly reported as mean ± standard deviation.
+> **⚠️ Re-verification in progress.** The numbers below were recorded between June–July 2026 at different stages of the pipeline, and some **conflict with each other**. The ResNet-18/CIFAR-10 accuracy is the clearest example: [`results/gate3_results.md`](results/gate3_results.md) reports a 0.95% ± 0.14% conversion *gap* at T=32 (3 seeds, implying ~94.6%), while [`results/gate5_seed0_T32.txt`](results/gate5_seed0_T32.txt) *measures* 87.34% at T=32 (single seed), and [`examples/resnet_results.json`](examples/resnet_results.json) / [`CLAUDE.md`](CLAUDE.md) record 70.1% (single seed). A clean 3-seed, full-test-set re-run is the current open task before any single headline number should be trusted. Every row is labeled with its actual seed count and source artifact; rows marked *provisional* are **not** yet reproduced with committed multi-seed evidence.
 
 ### ANN→SNN Conversion Accuracy
 
-| Model | Task | ANN Accuracy | QCFS Accuracy | SNN (IF) Accuracy | Gap | Method | Sparsity |
-|-------|------|-------------|---------------|-------------------|-----|--------|----------|
-| ResNet-18 | CIFAR-10 | 95.56% ± 0.11% | — | **94.61% ± 0.14%** | 0.95% | QCFS→IF (direct) | 93.7% |
-| CNN (3-layer) | N-MNIST | 99.70% ± 0.00% | 99.92% ± 0.05% | **99.88% ± 0.02%** | **−0.18%** | CS-QCFS→IF + BPTT FT | 91.7% ± 0.5% |
-| MLP | MNIST | 97.8% | — | 97.4% | 0.4% | QCFS→IF (direct) | — |
+| Model | Task | ANN | SNN (IF) | Gap | T | Seeds | Source | Status |
+|-------|------|-----|----------|-----|---|-------|--------|--------|
+| StrongCNN (3.7M) | CIFAR-10 | 80.4% | **74.3%** | 6.1% | 64 | 1 | [`ground_truth.md`](results/ground_truth.md), [`final_results.json`](examples/final_results.json) | Measured (single seed) |
+| ResNet-18 | CIFAR-10 | 95.56% ± 0.11% | *gap* **0.95% ± 0.14%** | 0.95% | 32 | 3 | [`gate3_results.md`](results/gate3_results.md) | Gap measured; absolute acc unsettled |
+| ResNet-18 (NeuroBench) | CIFAR-10 | — | **87.34%** | — | 32 | 1 | [`gate5_seed0_T32.txt`](results/gate5_seed0_T32.txt) | Measured (single seed) |
+| ResNet (convert+FT) | CIFAR-10 | 92.1% | **70.1%** | 22.0% | 64 | 1 | [`resnet_results.json`](examples/resnet_results.json), [`CLAUDE.md`](CLAUDE.md) | Measured (single seed) |
+| SEW-ResNet (direct) | CIFAR-10 | — | **67.7%** | — | 8 | 1 | [`sew_results.json`](examples/sew_results.json) | Measured (single seed) |
+| MLP | MNIST | 97.8% | **97.4%** | 0.4% | — | 1 | [`CLAUDE.md`](CLAUDE.md), [`compare_snntoolbox_mlp_mnist.json`](results/compare_snntoolbox_mlp_mnist.json) | Measured (single seed) |
+| CNN (3-layer) | N-MNIST | 99.70% | **99.88%** | −0.18% | — | — | — | *Provisional — no committed artifact* |
 
-> **N-MNIST detail (June 21, 2026):** Across 3 seeds with 20K training samples and 5 epochs, the converted SNN **beats** the original ANN by 0.18%. Variance is negligible (±0.02%). With only 5K samples and 3 epochs, fine-tuning plateaus at 49% — BPTT needs sufficient data to adapt weights. This is a data requirement, not a code bug.
+Activation sparsity: **93.67%** at T=32 (ResNet-18, single seed, [`gate5_seed0_T32.txt`](results/gate5_seed0_T32.txt)).
 
 ### Control — Reinforcement Learning
 
+Demo-level results (see [`examples/demo_b_*`](examples/)); not backed by a committed multi-seed results file.
+
 | Model | Task | Method | Best Seed | 5-Seed Mean ± SD | Sparsity |
 |-------|------|--------|-----------|-------------------|----------|
-| LIF SNN (direct) | CartPole-v1 | BPTT from scratch | **100% solved** | — | 68.5% |
-| ANN→SNN (convert) | CartPole-v1 | Weight transfer + BPTT FT | **100% solved** | 19% ± 26% | 74.5% ± 2.1% |
+| LIF SNN (direct) | CartPole-v1 | BPTT from scratch | 500/500 (solved) | — | 68.5% |
+| ANN→SNN (convert) | CartPole-v1 | Weight transfer + BPTT FT | 500/500 (best seed) | 19% ± 26% | 74.5% ± 2.1% |
 
-> **CartPole detail (June 21, 2026):** Conversion can reach 100% solved but is stochastic — ~29% of DQN-trained seeds transfer successfully to SNN. **Critical finding:** early-stop ANN training is required. Stop when `Train100 ≥ 195` (epsilon ~0.16). Over-training the ANN to eval-perfect (epsilon ~0.01) produces weights too specialized to ReLU dynamics and **breaks** SNN transfer. Direct SNN training from scratch is the 100% reliable alternative.
+> **CartPole detail (June 21, 2026):** Conversion can reach a solved policy but is stochastic — ~29% of DQN-trained seeds transfer successfully to SNN. **Critical finding:** early-stop ANN training is required. Stop when `Train100 ≥ 195` (epsilon ~0.16). Over-training the ANN to eval-perfect (epsilon ~0.01) produces weights too specialized to ReLU dynamics and **breaks** SNN transfer. Direct SNN training from scratch is the 100% reliable alternative.
 
 ### Multi-Backend Validation
 
@@ -99,12 +105,12 @@ All numbers are on **full test sets** with **≥3 seeds**, honestly reported as 
 | GPU (PyTorch) | Simulator | Production | Default backend. CUDA-accelerated. |
 | CPU (PyTorch) | Simulator | Bit-exact | 0 / 256K spike deviation vs GPU |
 | Loihi 2 IF | Simulator | Validated | 0 / 100K+ spike diffs vs published Loihi neuron equations |
-| **SpiNNaker-1** | **Physical silicon** | **CONFIRMED** | Two independent runs on Manchester hardware. See below. |
-| **BrainScaleS-2** | **Physical silicon** | Hardware confirmed | Analog chip, Heidelberg. 138-neuron SNN with trained weights deployed to chip 57. Spike trains verified 2026-06-28. |
+| **SpiNNaker-1** | **Physical silicon** | Bring-up confirmed | 2-neuron LIF test ran on two Manchester boards. Hardware smoke test, not a full model. See below. |
+| **BrainScaleS-2** | Analog silicon | Partial (topology only) | Heidelberg. Neuron emulation + network topology placed on chip 57. Full trained-weight classification **not** achieved via standard PyNN — see [`brainscales.py`](neurocuda/backends/brainscales.py). |
 
-### SpiNNaker-1 Physical Silicon — Confirmed Results
+### SpiNNaker-1 Physical Silicon — Hardware Bring-Up
 
-Two independent jobs on two different physical SpiNNaker boards at the University of Manchester, both returning correct output:
+Two independent jobs on two physical SpiNNaker boards at the University of Manchester, both returning the expected spike counts for a minimal 2-neuron network. This confirms the software→board deployment path; it does **not** yet demonstrate a converted model running on-chip:
 
 | Job | Date | Board IP | Chips | Cores | Output | Status |
 |-----|------|----------|-------|-------|--------|--------|
@@ -130,7 +136,7 @@ Two independent jobs on two different physical SpiNNaker boards at the Universit
 | Per-inference energy | 13.02 µJ |
 | vs equivalent ANN | **49% reduction** |
 
-Measured on NMNIST event-camera data (34×34 resolution, 16 timesteps) with Loihi 2 energy constants: E_AC = 0.9 pJ per spike, E_MAC = 4.6 pJ per MAC.
+**Modeled estimate** (not silicon measurement) on NMNIST event-camera data (34×34 resolution, 16 timesteps, single seed) using published Loihi 2 energy constants: E_AC = 0.9 pJ per spike, E_MAC = 4.6 pJ per MAC.
 
 ---
 
@@ -496,16 +502,18 @@ snn, info = nc.hub.load("neurocuda/cnn-nmnist-snn")
 
 ### Available Models
 
+> Accuracy figures below carry the same verification caveats as the [Results & Verification Status](#results--verification-status) section. Numbers marked *provisional* (N-MNIST 99.88%, robotics 99.95%, ResNet-18 94.61%) are not yet backed by committed multi-seed artifacts and are pending a clean 3-seed re-run.
+
 | Model | Task | Accuracy | Size | Status |
 |-------|------|----------|------|--------|
-| `cnn-nmnist-snn` | Event camera vision (N-MNIST) | **99.88%** ± 0.02% | 576 KB | ✅ |
-| `robotics-perception-snn` | Robotics perception pipeline | **99.95%** | 576 KB | ✅ |
-| `resnet18-cifar10-snn` | CIFAR-10 classification | **94.61%** ± 0.14% | 42 MB | ✅ |
-| `mlp-mnist-snn` | MNIST digit recognition | **97.4%** | 1 MB | ✅ |
-| `lif-dqn-cartpole-snn` | CartPole control (direct SNN) | **100%** solved | 70 KB | ✅ |
-| `dqn-cartpole-snn` | CartPole control (converted) | **100%** best | 70 KB | ⚠️ |
-| `strongcnn-cifar10-snn` | CIFAR-10 StrongCNN | **74.3%** | 18 MB | ⚠️ |
-| `sew-resnet-cifar10-snn` | CIFAR-10 SEW-ResNet | **67.7%** | 42 MB | ⚠️ |
+| `cnn-nmnist-snn` | Event camera vision (N-MNIST) | 99.88% *(provisional)* | 576 KB | ⚠️ |
+| `robotics-perception-snn` | Robotics perception pipeline | 99.95% *(provisional)* | 576 KB | ⚠️ |
+| `resnet18-cifar10-snn` | CIFAR-10 classification | 94.61% *(provisional)* | 42 MB | ⚠️ |
+| `mlp-mnist-snn` | MNIST digit recognition | 97.4% (1 seed) | 1 MB | ✅ |
+| `lif-dqn-cartpole-snn` | CartPole control (direct SNN) | 500/500 solved | 70 KB | ✅ |
+| `dqn-cartpole-snn` | CartPole control (converted) | 500/500 best seed | 70 KB | ⚠️ |
+| `strongcnn-cifar10-snn` | CIFAR-10 StrongCNN | 74.3% (1 seed) | 18 MB | ⚠️ |
+| `sew-resnet-cifar10-snn` | CIFAR-10 SEW-ResNet | 67.7% (1 seed) | 42 MB | ⚠️ |
 
 🔗 **HuggingFace**: [huggingface.co/Krishnav1234](https://huggingface.co/Krishnav1234)
 
@@ -735,8 +743,11 @@ python verify_nir_trained.py --seed 0
 # Install test dependencies
 pip install pytest -q
 
-# Run all tests (70 tests, ~2 seconds)
-python -m pytest tests/ -v
+# Run the portable suite (76 passed, 2 skipped CUDA-only, ~1s)
+# Two files (test_compiler.py, test_loihi_bitaccurate.py) require a local CIFAR-10
+# download + a pretrained checkpoint and are excluded here and in CI.
+python -m pytest tests/ -v \
+  --ignore=tests/test_compiler.py --ignore=tests/test_loihi_bitaccurate.py
 
 # Run specific test files
 python -m pytest tests/test_models.py -v       # Neuron models (QCFS, IF, LIF)
@@ -756,7 +767,7 @@ python -m pytest tests/test_nir.py -v           # NIR export
 | `test_device.py` | Device placement after conversion, parameter movement GPU↔CPU, input device mismatch | 11 |
 | `test_nir.py` | `to_nir` — valid graph structure, nodes/edges, channel-wise, round-trip integrity | 11 |
 
-All tests use **synthetic data only** — no downloads, no pretrained checkpoints. Tests complete in <3 seconds.
+The portable suite uses **synthetic data only** — no downloads, no pretrained checkpoints — and completes in ~1 second (76 passed, 2 CUDA-only skipped). Two additional files (`test_compiler.py`, `test_loihi_bitaccurate.py`) are integration scripts that require a local CIFAR-10 dataset and a pretrained checkpoint; they are excluded from the portable suite and from CI.
 
 ---
 
@@ -828,11 +839,11 @@ NeuroCUDA development follows a **gate system** — each gate must pass before p
 
 | Gate | Description | Target | Status | Result |
 |------|-------------|--------|--------|--------|
-| GATE 1 | Ground truth baselines | Full test set, 3 seeds | ✅ | All results on 10K test images |
-| GATE 2 | ANN ResNet-18 training | ≥93% CIFAR-10 | ✅ | **95.56% ± 0.11%** |
-| GATE 3 | QCFS converter | Gap ≤5% | ✅ | **0.95% ± 0.14%** at T=32 |
+| GATE 1 | Ground truth baselines | Full test set, 3 seeds | ⚠️ | Full 10K test set, **single seed** (multi-seed deferred to GATE 5) |
+| GATE 2 | ANN ResNet-18 training | ≥93% CIFAR-10 | ✅ | **95.56% ± 0.11%** (3 seeds) |
+| GATE 3 | QCFS converter | Gap ≤5% | ✅ | **0.95% ± 0.14%** gap at T=32 (3 seeds); absolute acc under re-verification |
 | GATE 4 | Methods re-tested | Per-channel, SPIKE-NORM, weight-norm | ✅ | Re-tested on fixed pipeline |
-| GATE 5 | NeuroBench reporting | Multi-seed, multi-backend | ✅ | Standard format |
+| GATE 5 | NeuroBench reporting | Multi-seed, multi-backend | ⚠️ | Single-seed report committed ([`gate5_seed0_T32.txt`](results/gate5_seed0_T32.txt)); multi-seed pending |
 | NIR | Round-trip verified | Write → Read → Execute | ✅ | **0.000000 max abs diff** |
 | GATE 6 | Ship | README, clean examples, reproducible | ⬜ | In progress — this README |
 
@@ -879,7 +890,7 @@ NeuroCUDA is a **systems/tooling contribution** — it integrates existing publi
 
 - **NIRExecutor** (`nir_executor.py`): Handles multi-input residual/branch nodes via Kahn's topological sort + explicit summation. The reference NIR tooling round-trips simple feed-forward graphs fine but doesn't handle ResNet skip connections. NeuroCUDA's executor is verified bit-exact (0.000000 max abs diff) on full ResNet-18 round-trip.
 - **Integrated pipeline**: QCFS → IF → BPTT FT → measure → NIR export → compile — all in one `convert()` call.
-- **Verified honest numbers**: Full test sets, 3 seeds, documented limitations. No cherry-picking.
+- **Honest reporting**: numbers labeled with their actual seed count and source artifact; conflicting/unreproduced figures flagged as provisional (see [Results & Verification Status](#results--verification-status)). No cherry-picking.
 
 ### Head-to-head: MLP MNIST vs SNNToolBox-style conversion (July 11, 2026)
 
@@ -901,7 +912,7 @@ On this shallow MLP, classic rate conversion retains accuracy well. NeuroCUDA's 
 
 1. **CartPole conversion stochasticity:** ~29% of DQN seeds transfer successfully to SNN (best case: 100% solved). Root cause: DQN training produces policies with varying robustness to the ReLU→LIF transfer function mismatch. Early-stop ANN training is essential but doesn't guarantee success. **Direct SNN training (BPTT from scratch) is 100% reliable.**
 
-2. **N-MNIST data sensitivity:** BPTT fine-tuning needs ≥20K training samples. With 5K → 49%; with 20K → 99.88%. This is a data requirement, not a code bug. The converter is verified correct.
+2. **N-MNIST data sensitivity:** BPTT fine-tuning needs sufficient training samples (with 5K it plateaus around 49%). The high-accuracy N-MNIST figure (99.88%) is **provisional** — it has no committed multi-seed artifact in this repo and is pending a clean 3-seed re-run.
 
 3. **Deep model conversion:** ResNet-18+ uses `"qcfs_direct"` strategy (no FT). Gap is 0.95% — good but not lossless like the shallow network results. Fine-tuning deep residual SNNs is active research.
 
@@ -909,7 +920,7 @@ On this shallow MLP, classic rate conversion retains accuracy well. NeuroCUDA's 
 
 5. **Loihi 2:** Simulator path validated (bit-exact IF math + `loihi2_lava` NIR export). Physical Loihi 2 silicon not yet run — needs INRC + Lava Loihi extension (`loihi2_hw`). When Lava SDK is missing, `loihi2_lava` honestly falls back to NeuroCUDA Loihi quant sim (`execution_mode: neurocuda_loihi_sim`). See [`docs/LAVA_SETUP.md`](docs/LAVA_SETUP.md).
 
-6. **SpiNNaker-1:** Physical silicon deployment CONFIRMED on two independent Manchester boards (Job #420148: 2026-07-13, Job #420186: 2026-07-17). Both runs returned correct spike output. The current test is a 2-neuron validation network; full MLP deployment is the next step.
+6. **SpiNNaker-1:** Software→silicon deployment **path** confirmed on two independent Manchester boards (Job #420148: 2026-07-13, Job #420186: 2026-07-17). Both runs returned the expected spike counts for a **2-neuron validation network** — a hardware smoke test. Running a full converted model on-chip is the next step, not yet done.
 
 7. **BrainScaleS-2:** Analog silicon confirmed (chip 57, Heidelberg). Network topology placed correctly. Classification accuracy limited — analog calibration is per-chip/per-session and weight values aren't individually programmable through standard PyNN. This is an honest hardware limitation, not a code bug.
 
@@ -927,7 +938,7 @@ QCFS outputs are **graded** (continuous values in `[0, λ]`) — this is a quant
 
 ### Why does the SNN sometimes beat the ANN?
 
-The binary IF transfer function + temporal averaging can act as a regularizer, slightly reducing overfitting. We observe this on NMNIST (-0.18% gap, SNN better). It's a small effect but consistently reproducible.
+The binary IF transfer function + temporal averaging can act as a regularizer, slightly reducing overfitting. This has been reported on N-MNIST (SNN ~0.18% better), but that specific result is provisional and pending multi-seed reproduction — treat it as a plausible small effect, not an established one.
 
 ### Why does over-training the ANN hurt CartPole transfer?
 
