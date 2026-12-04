@@ -11,7 +11,7 @@
 [![Tests](https://img.shields.io/badge/tests-70%20passed-green)](tests/)
 [![HuggingFace](https://img.shields.io/badge/🤗-HuggingFace-yellow)](https://huggingface.co/Krishnav1234)
 [![ROS2](https://img.shields.io/badge/ROS2-Jazzy-22314E?logo=ros)](https://docs.ros.org/en/jazzy/)
-[![Docker](https://img.shields.io/badge/Docker-26GB-2496ED?logo=docker)](https://hub.docker.com/)
+[![Docker](https://img.shields.io/badge/Docker-26GB-2496ED?logo=docker)](https://hub.docker.com/) [![Collaboration Network](https://img.shields.io/badge/Collaboration_Network-Open_Neuromorphic-blue)](https://open-neuromorphic.org/neuromorphic-computing/)
 
 ---
 
