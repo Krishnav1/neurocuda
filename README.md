@@ -210,19 +210,24 @@ class MyCNN(nn.Module):
 ann_model = MyCNN()
 # ... train your model normally ...
 
-# 2. One call to convert
+# 2. One call to convert (only the model and train_loader are positional)
+from neurocuda.evaluation import train_val_split
+from neurocuda.converter import evaluate_converted
+train_ds, val_ds, _ = train_val_split(full_train_dataset, n_val=5000, seed=0)  # disjoint
+train_loader = DataLoader(train_ds, batch_size=128, shuffle=True)
 snn_model, stats = nc.convert(
     ann_model,
-    train_loader,               # Calibration data (any DataLoader)
-    test_loader=test_loader,     # Optional — for validation accuracy
+    train_loader,                # Calibration / fine-tuning data
+    val_loader=DataLoader(val_ds, batch_size=256),  # Optional — selection only; never the test set
     qcfs_epochs=5,               # QCFS calibration epochs
     if_epochs=5,                 # IF fine-tuning epochs
     strategy="qcfs_if_ft",       # "qcfs_if_ft" or "qcfs_direct" (auto for deep ResNets)
     channel_wise=True,           # Per-channel thresholds (CS-QCFS) — better accuracy
 )
 
-print(f"SNN accuracy: {stats['if_accuracy']:.2f}%")
-print(f"Conversion gap: {stats['qcfs_accuracy'] - stats['if_accuracy']:.2f}%")
+# Measure the test set once, after conversion
+test_acc = evaluate_converted(snn_model, test_loader, T=stats["T"], encoding=stats["encoding"])
+print(f"SNN test accuracy: {test_acc:.2f}%")
 print(f"Thresholds: {len(stats['thresholds'])} layers")
 
 # 3. Measure sparsity
@@ -340,9 +345,10 @@ Convert a trained ANN to a spiking neural network. This is the main entry point.
 
 ```python
 snn_model, stats = nc.convert(
-    ann_model,                    # Trained PyTorch model with ReLU/SiLU/GELU
+    ann_model,                    # Trained PyTorch model with nn.ReLU modules
     train_loader,                 # DataLoader for QCFS calibration & fine-tuning
-    test_loader=None,             # Optional DataLoader for validation accuracy
+    val_loader=None,              # Optional, keyword-only: disjoint validation data, used
+                                  # only to select epochs. Never pass the test set.
     qcfs_epochs=5,                # QCFS calibration epochs
     if_epochs=5,                  # IF fine-tuning epochs (BPTT + surrogate gradient)
     strategy="auto",              # "auto" | "qcfs_if_ft" | "qcfs_direct"
@@ -357,15 +363,22 @@ snn_model, stats = nc.convert(
 | Key | Description |
 |-----|-------------|
 | `strategy` | Strategy used (`"qcfs_if_ft"` or `"qcfs_direct"`) |
-| `qcfs_accuracy` | QCFS model accuracy on test_loader (if provided) |
-| `if_accuracy` | Final SNN accuracy on test_loader (if provided) |
+| `qcfs_val_accuracy` | QCFS model accuracy on val_loader (None without val_loader) |
+| `if_val_accuracy` | Final SNN accuracy on val_loader (None without val_loader) |
+| `T`, `encoding` | Timesteps and input encoding used for fine-tuning and evaluation |
 | `thresholds` | List of final per-channel threshold tensors |
 | `conversion_time` | Total conversion time in seconds |
+
+Only `ann_model` and `train_loader` are positional. A third positional argument (the old
+`test_loader` slot) and `test_loader=` both raise `TypeError`; they are never reinterpreted
+as validation data. Measure test accuracy once, after conversion, with
+`neurocuda.converter.evaluate_converted`.
 
 **`channel_wise=True` (CS-QCFS):** Each output channel gets its own threshold. This is critical for accuracy — different channels have different activation magnitudes. The converter auto-detects channel count from the preceding Conv2d/Linear layer.
 
 **Model requirements:**
-- Activations must be separate modules (`nn.ReLU()`, `nn.SiLU()`, `nn.GELU()`), not functional calls
+- Activations must be separate `nn.ReLU()` modules, one per call site, not functional calls
+  (see `neurocuda.contract`; unsupported models raise `UnsupportedOperationError`)
 - BatchNorm layers are auto-detected and folded
 - Both 4D-native `(B,C,H,W)` and 5D-native `(B,T,C,H,W)` models are supported (auto-detected)
 - Skip connections (ResNet) are supported via `"qcfs_direct"` strategy

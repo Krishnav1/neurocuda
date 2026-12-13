@@ -17,6 +17,8 @@ Reference: github.com/putshua/SNN_conversion_QCFS
 import torch
 import torch.nn as nn
 
+from .models import myfloor
+
 
 class QCFSActivation(nn.Module):
     """
@@ -37,14 +39,15 @@ class QCFSActivation(nn.Module):
         # Scale input by L/lambda
         x_scaled = x * self.L / self.lambda_param.abs()
 
-        # Quantize: round to nearest integer (floor + 0.5 shift)
-        x_quant = torch.floor(x_scaled + 0.5)
+        # Quantize: round to nearest integer (floor + 0.5 shift). Straight-through
+        # estimator: forward = floor, backward = identity. torch.floor alone has
+        # zero gradient everywhere, which blocked all upstream learning (NC-00 P12).
+        x_quant = myfloor(x_scaled + 0.5)
 
-        # Clip to [0, L] then normalize back
+        # Clip to [0, L] then normalize back (zero gradient where clipped)
         x_clipped = torch.clamp(x_quant / self.L, 0.0, 1.0)
 
         # Scale back by lambda
-        # Use straight-through estimator: gradient flows through clip/round
         return self.lambda_param.abs() * x_clipped
 
     def get_threshold(self):

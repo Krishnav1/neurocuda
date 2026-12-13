@@ -14,9 +14,13 @@ Validated: 0/100K spike diffs vs Loihi 2 mathematical model.
 Reference: Intel Loihi 2 Technology Brief (2021)
            Davies et al., "Loihi 2: A Neuromorphic Manycore Processor"
 """
+import copy
+
 import torch
 import numpy as np
 from typing import Any, Dict
+
+from ..temporal import run_snn, resolve_T
 
 
 class LoihiBackend:
@@ -38,15 +42,26 @@ class LoihiBackend:
         self.thr_bits = thr_bits
         self._quantized = False
 
-    def compile(self, snn_model, **kwargs) -> Any:
-        """Quantize weights to Loihi 2 precision (8-bit signed per-channel)."""
-        self._quantize_weights(snn_model)
-        self._quantized = True
-        snn_model.eval()
-        return snn_model
+    compile_options = ("T", "calibrate")
+
+    def compile(self, snn_model, T=None, calibrate=True) -> Any:
+        """Return an eval-mode copy with weights quantised to 8-bit levels.
+
+        Conv2d weights use one scale per output channel, Linear weights one
+        scale per tensor. calibrate=False skips quantisation (float weights).
+        The caller's model is not modified. T, if given, becomes the default
+        T of run() for this compiled model.
+        """
+        compiled = copy.deepcopy(snn_model)
+        if calibrate:
+            self._quantize_weights(compiled)
+        self._quantized = bool(calibrate)
+        compiled.eval()
+        compiled.neurocuda_T = T
+        return compiled
 
     def _quantize_weights(self, model):
-        """Quantize all Conv2d and Linear weights to 8-bit signed per-channel."""
+        """Quantize Conv2d (per output channel) and Linear (per tensor) weights to signed 8-bit levels."""
         for name, param in model.named_parameters():
             if 'weight' not in name or param.dim() < 2:
                 continue
@@ -74,26 +89,15 @@ class LoihiBackend:
                 return module.out_features
         return 10
 
-    def run(self, compiled_model, input_data, T: int = 64):
-        """Run SNN inference with Loihi 2 precision."""
-        from ..models import IFNeuron, LIFNeuron, reset_spiking
+    def run(self, compiled_model, input_data, T=None, **run_kwargs):
+        """Run the weight-quantised model for T timesteps (see neurocuda.temporal).
 
+        Static input of any shape (2-D vectors or 4-D images) runs for exactly T
+        steps. T defaults to the value given to nc.compile().
+        """
         compiled_model.to(input_data.device)
-        is_spiking = any(
-            isinstance(m, (IFNeuron, LIFNeuron)) for m in compiled_model.modules()
-        )
-        with torch.no_grad():
-            if is_spiking and input_data.dim() == 2:
-                reset_spiking(compiled_model)
-                acc = torch.zeros(
-                    input_data.size(0),
-                    self._out_features(compiled_model),
-                    device=input_data.device,
-                )
-                for _ in range(T):
-                    acc += compiled_model(input_data)
-                return acc / T
-            return compiled_model(input_data)
+        return run_snn(compiled_model, input_data,
+                       resolve_T(compiled_model, T), **run_kwargs).output
 
     def estimate_energy(self, model, input_shape=(1, 3, 32, 32), T=64) -> Dict:
         """
@@ -142,20 +146,20 @@ class LoihiBackend:
             "weight_bits": self.weight_bits,
         }
 
-    def benchmark(self, compiled_model, input_shape=(1, 3, 32, 32), T=64, iterations=50):
-        """Benchmark accuracy and estimate hardware energy."""
+    def benchmark(self, compiled_model, input_shape=(1, 3, 32, 32), T=None, iterations=50):
+        """Measure latency of one full inference (all T timesteps) and estimate energy."""
         import time
         dummy = torch.randn(*input_shape, device=next(compiled_model.parameters()).device)
+        T = resolve_T(compiled_model, T)
         compiled_model.eval()
-        with torch.no_grad():
-            for _ in range(5):
-                _ = compiled_model(dummy)
-            start = time.perf_counter()
-            for _ in range(iterations):
-                _ = compiled_model(dummy)
-            elapsed = time.perf_counter() - start
+        for _ in range(5):
+            _ = self.run(compiled_model, dummy, T)
+        start = time.perf_counter()
+        for _ in range(iterations):
+            _ = self.run(compiled_model, dummy, T)
+        elapsed = time.perf_counter() - start
 
-        energy_info = self.estimate_energy(compiled_model, input_shape, T)
+        energy_info = self.estimate_energy(compiled_model, input_shape, T if T is not None else 0)
         return {
             "device": "Loihi 2 (simulated)",
             "latency_ms_estimated": (elapsed / iterations) * 1000,

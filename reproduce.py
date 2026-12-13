@@ -108,6 +108,8 @@ def run_nmnist_benchmark(seeds=(0, 1, 2), n_train=20000, n_test=2000):
 
     sys.path.insert(0, os.path.dirname(__file__))
     from neurocuda import convert, measure_sparsity
+    from neurocuda.converter import evaluate_converted
+    from neurocuda.evaluation import train_val_split
     from models import reset_spiking
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -119,13 +121,16 @@ def run_nmnist_benchmark(seeds=(0, 1, 2), n_train=20000, n_test=2000):
 
     n_tr = min(n_train, len(train_data["data"]))
     n_te = min(n_test, len(test_data["data"]))
-    train_loader = DataLoader(
-        TensorDataset(train_data["data"][:n_tr], train_data["targets"][:n_tr]),
-        batch_size=128, shuffle=True)
+    # Validation (checkpoint selection inside convert) is a disjoint 10% of the
+    # training data; the test set is evaluated once, after conversion.
+    train_sub, val_sub, _ = train_val_split(
+        TensorDataset(train_data["data"][:n_tr], train_data["targets"][:n_tr]), max(1, n_tr // 10), seed=0)
+    train_loader = DataLoader(train_sub, batch_size=128, shuffle=True)
+    val_loader = DataLoader(val_sub, batch_size=128)
     test_loader = DataLoader(
         TensorDataset(test_data["data"][:n_te], test_data["targets"][:n_te]),
         batch_size=128)
-    print(f"  Data: {n_tr} train, {n_te} test")
+    print(f"  Data: {len(train_sub)} train, {len(val_sub)} val, {n_te} test")
 
     # --- Model definition (4D-native CNN — matches demo_a_multiseed) ---
     class NMNISTCNN(nn.Module):
@@ -212,7 +217,7 @@ def run_nmnist_benchmark(seeds=(0, 1, 2), n_train=20000, n_test=2000):
         snn_model, stats = convert(
             ann_model,
             train_loader,
-            test_loader=test_loader,
+            val_loader=val_loader,
             qcfs_epochs=3,
             if_epochs=3,
             strategy="qcfs_if_ft",
@@ -221,6 +226,8 @@ def run_nmnist_benchmark(seeds=(0, 1, 2), n_train=20000, n_test=2000):
             verbose=False,
         )
         conv_time = time.time() - t0
+        if_acc = evaluate_converted(snn_model, test_loader, T=stats["T"], encoding=stats["encoding"],
+                                    device=device)
 
         # Sparsity
         sparsity, _, _, _ = measure_sparsity(snn_model, test_loader, device=device, max_batches=20)
@@ -228,15 +235,16 @@ def run_nmnist_benchmark(seeds=(0, 1, 2), n_train=20000, n_test=2000):
         results.append({
             "seed": seed,
             "ann_acc": ann_acc,
-            "qcfs_acc": stats["qcfs_accuracy"],
-            "if_acc": stats["if_accuracy"],
-            "gap": ann_acc - stats["if_accuracy"],
+            "qcfs_val_acc": stats["qcfs_val_accuracy"],
+            "if_val_acc": stats["if_val_accuracy"],
+            "if_acc": if_acc,
+            "gap": ann_acc - if_acc,
             "sparsity": sparsity,
             "time": conv_time,
         })
 
-        print(f"    ANN={ann_acc:.2f}% QCFS={stats['qcfs_accuracy']:.2f}% "
-              f"IF={stats['if_accuracy']:.2f}% Gap={ann_acc - stats['if_accuracy']:.2f}% "
+        print(f"    ANN={ann_acc:.2f}% QCFS(val)={stats['qcfs_val_accuracy']:.2f}% "
+              f"IF={if_acc:.2f}% Gap={ann_acc - if_acc:.2f}% "
               f"Sparsity={sparsity:.1f}% [{conv_time:.0f}s]")
 
     # --- Aggregate ---
@@ -505,6 +513,8 @@ def run_robotics_benchmark():
 
     sys.path.insert(0, os.path.dirname(__file__))
     from neurocuda import convert, measure_sparsity, to_nir
+    from neurocuda.converter import evaluate_converted
+    from neurocuda.evaluation import train_val_split
     from models import IFNeuron, LIFNeuron, reset_spiking
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -540,9 +550,12 @@ def run_robotics_benchmark():
     train_data = torch.load("./data/nmnist_train.pt", map_location="cpu", weights_only=False)
     test_data = torch.load("./data/nmnist_test.pt", map_location="cpu", weights_only=False)
     n_train = min(20000, len(train_data["data"]))
-    train_loader = DataLoader(
+    # Disjoint 10% validation split of the training data for selection inside convert().
+    train_sub, val_sub, _ = train_val_split(
         TensorDataset(train_data["data"][:n_train], train_data["targets"][:n_train]),
-        batch_size=128, shuffle=True)
+        max(1, n_train // 10), seed=0)
+    train_loader = DataLoader(train_sub, batch_size=128, shuffle=True)
+    val_loader = DataLoader(val_sub, batch_size=128)
     test_loader = DataLoader(
         TensorDataset(test_data["data"][:2000], test_data["targets"][:2000]),
         batch_size=128)
@@ -581,7 +594,7 @@ def run_robotics_benchmark():
     snn_model, stats = convert(
         ann_model,
         train_loader,
-        test_loader=test_loader,
+        val_loader=val_loader,
         qcfs_epochs=5,
         if_epochs=5,
         strategy="qcfs_if_ft",
@@ -590,6 +603,7 @@ def run_robotics_benchmark():
         verbose=False,
     )
     conv_time = time.time() - t0
+    if_acc = evaluate_converted(snn_model, test_loader, T=stats["T"], encoding=stats["encoding"], device=device)
 
     # --- Sparsity ---
     sparsity, _, _, _ = measure_sparsity(snn_model, test_loader, device=device, max_batches=10)
@@ -650,8 +664,8 @@ def run_robotics_benchmark():
     agg = {
         "benchmark": "robotics",
         "ann_acc": ann_acc,
-        "if_acc": stats["if_accuracy"],
-        "gap": ann_acc - stats["if_accuracy"],
+        "if_acc": if_acc,
+        "gap": ann_acc - if_acc,
         "sparsity": sparsity,
         "energy_per_inf_uJ": per_inf_e,
         "energy_saving_pct": energy_saving,
@@ -659,7 +673,7 @@ def run_robotics_benchmark():
         "conv_time": conv_time,
     }
 
-    print(f"  IF accuracy: {stats['if_accuracy']:.2f}% | Gap: {agg['gap']:.2f}%")
+    print(f"  IF accuracy: {if_acc:.2f}% | Gap: {agg['gap']:.2f}%")
     print(f"  Sparsity: {sparsity:.1f}% | Energy/inf: {per_inf_e:.2f} µJ")
     print(f"  Energy vs ANN: {energy_saving:.0f}% reduction")
     print(f"  NIR export: {'OK' if nir_ok else 'FAILED'} | Time: {conv_time:.0f}s")

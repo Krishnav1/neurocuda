@@ -21,6 +21,8 @@ from torch.utils.data import TensorDataset, DataLoader
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from neurocuda import convert, measure_sparsity
+from neurocuda.converter import evaluate_converted
+from neurocuda.evaluation import train_val_split
 from models import QCFS, IFNeuron, reset_spiking, build_snn_from_qcfs
 
 device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -119,7 +121,7 @@ def measure_accuracy(model, dataloader, is_spiking=False, T=16):
 # Run one seed
 # ===========================================================================
 
-def run_seed(seed, train_loader, test_loader):
+def run_seed(seed, train_loader, val_loader, test_loader):
     print(f"\n{'='*60}")
     print(f"NMNIST Seed {seed}")
     print(f"{'='*60}")
@@ -167,7 +169,7 @@ def run_seed(seed, train_loader, test_loader):
     snn_model, stats = convert(
         snn_inner,
         train_loader,
-        test_loader=test_loader,
+        val_loader=val_loader,
         qcfs_epochs=3,
         if_epochs=3,
         strategy="qcfs_if_ft",
@@ -176,12 +178,12 @@ def run_seed(seed, train_loader, test_loader):
         verbose=False
     )
 
-    qcfs_acc = stats["qcfs_accuracy"]
-    if_acc = stats["if_accuracy"]
+    qcfs_acc = stats["qcfs_val_accuracy"]  # validation split
+    if_acc = evaluate_converted(snn_model, test_loader, T=stats["T"], encoding=stats["encoding"], device=device)
 
     conv_time = time.time() - t0
-    print(f"  QCFS accuracy: {qcfs_acc:.2f}%")
-    print(f"  IF accuracy:   {if_acc:.2f}%")
+    print(f"  QCFS accuracy (val):  {qcfs_acc:.2f}%")
+    print(f"  IF accuracy (test):   {if_acc:.2f}%")
     print(f"  Gap:           {ann_acc - if_acc:.2f}%")
     print(f"  Conversion time: {conv_time/60:.1f} min")
 
@@ -198,7 +200,7 @@ def run_seed(seed, train_loader, test_loader):
     return {
         "seed": seed,
         "ann_acc": ann_acc,
-        "qcfs_acc": qcfs_acc,
+        "qcfs_val_acc": qcfs_acc,
         "if_acc": if_acc,
         "gap": ann_acc - if_acc,
         "sparsity": sparsity,
@@ -233,10 +235,13 @@ if __name__ == "__main__":
 
         train_data = torch.load("./data/nmnist_train.pt", map_location="cpu", weights_only=False)
         n_train = min(args.n_train, len(train_data["data"]))
-        train_loader = DataLoader(
+        # Disjoint 10% validation split of the training data (selection inside convert()).
+        train_sub, val_sub, _ = train_val_split(
             TensorDataset(train_data["data"][:n_train], train_data["targets"][:n_train]),
-            batch_size=128, shuffle=True)
-        print(f"  Test: {args.n_test} frames | Train (calib): {n_train} frames")
+            max(1, n_train // 10), seed=0)
+        train_loader = DataLoader(train_sub, batch_size=128, shuffle=True)
+        val_loader = DataLoader(val_sub, batch_size=128)
+        print(f"  Test: {args.n_test} frames | Train (calib): {len(train_sub)} | Val: {len(val_sub)} frames")
     except FileNotFoundError as e:
         print(f"  Error: {e}")
         print("  Run examples/prep_nmnist.py first.")
@@ -246,7 +251,7 @@ if __name__ == "__main__":
 
     all_results = []
     for seed in args.seeds:
-        result = run_seed(seed, train_loader, test_loader)
+        result = run_seed(seed, train_loader, val_loader, test_loader)
         all_results.append(result)
 
     # =========================================================================

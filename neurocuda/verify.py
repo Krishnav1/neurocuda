@@ -9,6 +9,7 @@ GATE L2 targets (MLP MNIST):
 """
 from __future__ import annotations
 
+import copy
 import json
 import time
 from pathlib import Path
@@ -20,7 +21,7 @@ from torch.utils.data import DataLoader
 
 from .backends import get_backend
 
-from .models import IFNeuron, LIFNeuron, reset_spiking
+from .temporal import run_snn
 
 
 DEFAULT_BACKENDS = ("gpu", "cpu", "loihi", "loihi2_lava")
@@ -35,42 +36,36 @@ def _accuracy_on_loader(
     device: torch.device,
     T: int = 32,
     backend_name: str = "gpu",
+    encoding: str = "analog",
+    input_mode: str = "static",
 ) -> Dict[str, float]:
-    """Evaluate classification accuracy with temporal spiking if needed."""
+    """Evaluate classification accuracy with explicit timestep semantics.
+
+    Spiking models run for exactly T steps per batch (neurocuda.temporal.run_snn),
+    with neuron state reset before and after every batch. Backends are compiled
+    from a copy, so the caller's model is never modified.
+    """
     model = model.to(device).eval()
     correct, total = 0, 0
-    is_spiking = any(isinstance(m, (IFNeuron, LIFNeuron)) for m in model.modules())
 
     use_backend = backend_name in ("loihi", "loihi2_lava", "loihi2_hw")
     backend = None
     compiled = None
     if use_backend:
         backend = get_backend(backend_name)
-        compiled = backend.compile(model, T=T)
+        compiled = backend.compile(copy.deepcopy(model), T=T)
 
     with torch.no_grad():
         for data, labels in loader:
             data = data.to(device)
             labels = labels.to(device)
 
-            if compiled is not None:
+            if compiled is not None and backend_name == "loihi":
+                out = backend.run(compiled, data, T=T, encoding=encoding, input_mode=input_mode)
+            elif compiled is not None:
                 out = backend.run(compiled, data, T=T)
-            elif is_spiking:
-                reset_spiking(model)
-                if data.dim() == 2:
-                    acc = torch.zeros(data.size(0), _out_features(model), device=device)
-                    for _ in range(T):
-                        acc += model(data)
-                    out = acc / T
-                elif data.dim() == 4:
-                    acc = torch.zeros(data.size(0), _out_features(model), device=device)
-                    for _ in range(T):
-                        acc += model(data)
-                    out = acc / T
-                else:
-                    out = model(data)
             else:
-                out = model(data)
+                out = run_snn(model, data, T, encoding=encoding, input_mode=input_mode).output
 
             pred = out.argmax(dim=1)
             correct += (pred == labels).sum().item()
@@ -97,6 +92,8 @@ def verify(
     gate_l2: bool = True,
     min_accuracy: float = GATE_L2_MIN_ACCURACY,
     max_gap_pct: float = GATE_L2_MAX_GAP_PCT,
+    encoding: str = "analog",
+    input_mode: str = "static",
 ) -> Dict[str, Any]:
     """
     Compare SNN accuracy across multiple NeuroCUDA backends.
@@ -112,6 +109,8 @@ def verify(
     report: Dict[str, Any] = {
         "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "T": T,
+        "encoding": encoding,
+        "input_mode": input_mode,
         "reference": reference,
         "backends": {},
         "gates": {},
@@ -122,13 +121,14 @@ def verify(
     for name in backends:
         try:
             metrics = _accuracy_on_loader(
-                snn_model, test_loader, device, T=T, backend_name=name
+                snn_model, test_loader, device, T=T, backend_name=name,
+                encoding=encoding, input_mode=input_mode,
             )
             entry: Dict[str, Any] = {"status": "ok", **metrics}
             if name == "loihi2_lava":
                 try:
                     be = get_backend(name)
-                    compiled = be.compile(snn_model, T=T)
+                    compiled = be.compile(copy.deepcopy(snn_model), T=T)
                     entry["execution_mode"] = getattr(
                         compiled, "execution_mode", "unknown"
                     )

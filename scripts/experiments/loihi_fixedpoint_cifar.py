@@ -198,6 +198,7 @@ with torch.no_grad():
             out += torch.nn.functional.linear(pooled, wfc_q, bfc_int.to(DEV))
 
         cor_loihi += out.max(1)[1].eq(t.to(DEV)).sum().item()
+        tot += t.size(0)  # NC-01C+D: was never incremented -> ZeroDivisionError
 
 loihi_acc = 100*cor_loihi/tot
 gap = float_acc - loihi_acc

@@ -12,7 +12,7 @@ Results:
 
 API:
     from neurocuda import convert
-    snn, stats = convert(ann_model, train_loader, test_loader=test_loader)
+    snn, stats = convert(ann_model, train_loader, val_loader=val_loader)
 """
 import copy
 import torch
@@ -21,6 +21,10 @@ import torch.nn as nn
 _device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 from .models import QCFS, IFNeuron, LIFNeuron, reset_spiking, surrogate_spike
+from .temporal import run_snn
+from .contract import UnsupportedOperationError, check_convertible, assert_structure_preserved
+
+DEFAULT_CONVERT_T = 16
 
 
 # ========================================================================
@@ -207,7 +211,7 @@ def _forward_spiking(model, data, average=True):
 # QCFS Fine-Tuning
 # ========================================================================
 
-def _fine_tune_qcfs(qcfs_model, train_loader, test_loader, epochs,
+def _fine_tune_qcfs(qcfs_model, train_loader, val_loader, epochs,
                     lr_weight, lr_lambda, device, verbose):
     criterion = nn.CrossEntropyLoss()
     lambda_p = [p for n, p in qcfs_model.named_parameters()
@@ -237,11 +241,11 @@ def _fine_tune_qcfs(qcfs_model, train_loader, test_loader, epochs,
             loss = criterion(out, target)
             loss.backward(); opt.step()
 
-        if test_loader is not None:
+        if val_loader is not None:
             qcfs_model.eval()
             correct, total = 0, 0
             with torch.no_grad():
-                for data, target in test_loader:
+                for data, target in val_loader:
                     data, target = data.to(device), target.to(device)
                     if data.dim() == 5:
                         out = _forward_temporal(qcfs_model, data, average=True)
@@ -274,27 +278,49 @@ def _fine_tune_qcfs(qcfs_model, train_loader, test_loader, epochs,
 # IF Evaluation & Fine-Tuning
 # ========================================================================
 
-def _eval_if(if_model, test_loader, device):
-    """Evaluate IF model. Handles 5D temporal data via per-frame loop."""
+def _snn_forward(if_model, data, T, encoding, grad):
+    """One sequence through a stateful IF model.
+
+    5-D data (B, T_data, C, H, W) is genuine temporal input and is run frame by
+    frame with the existing 4-D/5-D-native handling (state reset first).
+    Static data (2-D/4-D) runs for exactly T steps via neurocuda.temporal.run_snn.
+    """
+    if data.dim() == 5:
+        reset_spiking(if_model)
+        return _forward_spiking(if_model, data, average=True)
+    return run_snn(if_model, data, T, encoding=encoding, grad=grad).output
+
+
+def _eval_if(if_model, loader, device, T=DEFAULT_CONVERT_T, encoding="analog"):
+    """Accuracy of a stateful IF model; static data runs for exactly T steps."""
     if_model.eval()
     correct, total = 0, 0
     with torch.no_grad():
-        for data, target in test_loader:
+        for data, target in loader:
             data, target = data.to(device), target.to(device)
-            B = data.size(0)
-            reset_spiking(if_model)
-            if data.dim() == 5:
-                out = _forward_spiking(if_model, data, average=False)
-            else:
-                out = if_model(data)
+            out = _snn_forward(if_model, data, T, encoding, grad=False)
             correct += (out.argmax(1) == target).sum().item()
-            total += B
+            total += data.size(0)
+    reset_spiking(if_model)
     return 100.0 * correct / total
 
 
-def _fine_tune_if(if_model, train_loader, test_loader, epochs,
-                  lr, device, verbose):
-    """Fine-tune IF model with BPTT. Handles 5D temporal data via per-frame loop."""
+def evaluate_converted(snn_model, loader, *, T=DEFAULT_CONVERT_T, encoding="analog", device=None):
+    """Accuracy (%) of a converted SNN, measured exactly as convert() measures
+    validation accuracy: static (2-D/4-D) data runs for T steps with the given
+    encoding, 5-D data uses its own frames; state is reset per batch.
+
+    Intended for the single final test-set measurement after convert(); it does
+    no selection or training.
+    """
+    if device is None:
+        device = next(snn_model.parameters()).device
+    return _eval_if(snn_model, loader, device, T=T, encoding=encoding)
+
+
+def _fine_tune_if(if_model, train_loader, val_loader, epochs,
+                  lr, device, verbose, T=DEFAULT_CONVERT_T, encoding="analog"):
+    """Fine-tune IF model with BPTT over T steps (static data) or the frames (5-D data)."""
     criterion = nn.CrossEntropyLoss()
     trainable = [p for n, p in if_model.named_parameters() if 'thresh' not in n]
     opt = torch.optim.AdamW(trainable, lr=lr, weight_decay=1e-4)
@@ -307,22 +333,17 @@ def _fine_tune_if(if_model, train_loader, test_loader, epochs,
         if_model.train()
         for data, target in train_loader:
             data, target = data.to(device), target.to(device)
-            reset_spiking(if_model); opt.zero_grad()
-
-            if data.dim() == 5:
-                temporal_5d = True
-                out = _forward_spiking(if_model, data, average=True)
-            else:
-                temporal_5d = False
-                out = if_model(data)
-
+            opt.zero_grad()
+            temporal_5d = data.dim() == 5
+            out = _snn_forward(if_model, data, T, encoding, grad=True)
             loss = criterion(out, target)
             loss.backward()
             torch.nn.utils.clip_grad_norm_(if_model.parameters(), 1.0)
             opt.step()
+            reset_spiking(if_model)  # drop state and graph before the next batch
 
-        if test_loader is not None:
-            acc = _eval_if(if_model, test_loader, device)
+        if val_loader is not None:
+            acc = _eval_if(if_model, val_loader, device, T, encoding)
             sched.step()
             if acc > best_acc: best_acc = acc; best_state = copy.deepcopy(if_model.state_dict())
             if verbose: print(f"  [IF FT {epoch+1}/{epochs}] Acc={acc:.2f}%"
@@ -338,19 +359,28 @@ def _fine_tune_if(if_model, train_loader, test_loader, epochs,
 # Main API
 # ========================================================================
 
-def convert(ann_model, train_loader, test_loader=None,
+def convert(ann_model, train_loader, *legacy_positional, val_loader=None,
             qcfs_epochs=5, if_epochs=5, strategy="auto",
-            channel_wise=True, device=None, verbose=True):
+            channel_wise=True, device=None, verbose=True,
+            T=DEFAULT_CONVERT_T, encoding="analog", example_input=None,
+            qcfs_lr=1e-3, qcfs_lambda_lr=5e-2, if_lr=3e-3, qcfs_L=8, test_loader=None):
     """Convert a trained ANN to a spiking neural network.
 
     Two-stage pipeline:
       1. QCFS calibration (learns per-layer thresholds)
       2. IF replace + surrogate-gradient BPTT fine-tune (adapts weights)
 
+    Only ``ann_model`` and ``train_loader`` are positional; every other argument
+    is keyword-only. (The old signature took ``test_loader`` as the third
+    positional argument; such calls are rejected, never reinterpreted.)
+
     Args:
         ann_model: Trained PyTorch model with ReLU activations
         train_loader: DataLoader for training data
-        test_loader: Optional DataLoader for validation accuracy
+        val_loader: Optional validation DataLoader (keyword-only). Used only to select the best
+           QCFS and IF epochs. Must be disjoint from the training data; never
+           pass the final test set (evaluate it once, separately, with
+           neurocuda.evaluation.evaluate()).
         qcfs_epochs: QCFS calibration epochs (5)
         if_epochs: IF fine-tuning epochs (5)
         strategy: "auto" | "qcfs_if_ft" | "qcfs_direct"
@@ -358,11 +388,49 @@ def convert(ann_model, train_loader, test_loader=None,
                       Improves accuracy on models with diverse channel activation ranges.
         device: torch device
         verbose: Print progress
+        T: Timesteps for IF fine-tuning and evaluation on static (2-D/4-D) data.
+           5-D temporal data uses its own frame count. Default 16.
+        encoding: Static input encoding for the IF stages: "analog" (constant
+           current) or "rate" (deterministic rate code, inputs in [0, 1]).
+           See neurocuda.temporal.
+        example_input: Optional input batch for the operation-contract probe;
+           default: the first two samples of train_loader.dataset.
+        qcfs_lr: QCFS-stage learning rate for weights (default 1e-3).
+        qcfs_lambda_lr: QCFS-stage learning rate for the thresholds lambda
+           (default 5e-2; 0 freezes them).
+        if_lr: IF fine-tuning learning rate for weights (default 3e-3). IF
+           thresholds stay fixed during IF fine-tuning.
+        qcfs_L: QCFS quantisation levels L (default 8).
+
+    Raises:
+        TypeError: a third positional argument was given (legacy positional
+           test_loader / qcfs_epochs ...), or test_loader was given. It used to select checkpoints on test
+           data and has been removed; pass validation data as val_loader.
+        UnsupportedOperationError: the model is outside the conversion contract
+           (neurocuda.contract): unsupported modules, shared or functional
+           activations, non-foldable BatchNorm.
 
     Returns:
         snn_model: Converted SNN (IF neurons, stateful, binary spikes)
-        stats: dict with strategy, qcfs_acc, if_acc, thresholds, channel_wise, sparsity
+        stats: dict with strategy, selection rule, T, encoding, learning rates,
+               thresholds / thresholds_by_layer, and validation accuracies
+               (qcfs_val_accuracy, if_val_accuracy; legacy aliases qcfs_accuracy,
+               if_accuracy), or None without val_loader.
     """
+    if legacy_positional:
+        raise TypeError(
+            f"convert() takes exactly 2 positional arguments (ann_model, train_loader) but "
+            f"{2 + len(legacy_positional)} were given. The old third positional argument was "
+            "test_loader, which selected checkpoints on test data; it is not accepted and is "
+            "never reinterpreted as validation data. Pass a validation loader that is disjoint "
+            "from both training and test data as val_loader=..., pass every other option by "
+            "keyword, and evaluate the test set once, separately "
+            "(neurocuda.converter.evaluate_converted or neurocuda.evaluation.evaluate).")
+    if test_loader is not None:
+        raise TypeError(
+            "convert(test_loader=...) was removed: it selected checkpoints on test data. "
+            "Pass validation data as val_loader and evaluate the test set once, separately "
+            "(neurocuda.evaluation.evaluate).")
     if device is None: device = _device
     if strategy == "auto": strategy = _detect_strategy(ann_model)
 
@@ -371,10 +439,14 @@ def convert(ann_model, train_loader, test_loader=None,
         print(f"neurocuda.convert: strategy={cs_label}{strategy}, "
               f"qcfs_ep={qcfs_epochs}, if_ep={if_epochs}")
 
-    stats = {"strategy": strategy, "channel_wise": channel_wise,
+    stats = {"strategy": strategy, "channel_wise": channel_wise, "T": T, "encoding": encoding,
+             "selection": "validation" if val_loader is not None else "last epoch (no val_loader)",
+             "learning_rates": {"qcfs": qcfs_lr, "qcfs_lambda": qcfs_lambda_lr, "if": if_lr}, "qcfs_L": qcfs_L,
              "qcfs_accuracy": None, "if_accuracy": None, "thresholds": []}
 
     ann_model = ann_model.to(device)
+    probe = _check_contract(ann_model, _example_input(train_loader, example_input, device))
+    stats["contract"] = {"leaf_calls": dict(probe["counts"])}
 
     # --- Stage 1: QCFS calibration ---
     if verbose:
@@ -383,40 +455,40 @@ def convert(ann_model, train_loader, test_loader=None,
 
     qcfs_model = copy.deepcopy(ann_model)
     if channel_wise:
-        n = _replace_activations_cs(qcfs_model, (nn.ReLU, nn.SiLU, nn.GELU),
+        n = _replace_activations_cs(qcfs_model, (nn.ReLU,),
                                      lambda num_channels: QCFS(
-                                         L=8, thresh_init=2.0,
+                                         L=qcfs_L, thresh_init=2.0,
                                          num_channels=num_channels))
     else:
-        n = _replace_activations(qcfs_model, (nn.ReLU, nn.SiLU, nn.GELU),
-                                 lambda: QCFS(L=8, thresh_init=2.0))
+        n = _replace_activations(qcfs_model, (nn.ReLU,),
+                                 lambda: QCFS(L=qcfs_L, thresh_init=2.0))
     if verbose: print(f"  Replaced {n} activations → QCFS"
                       f"{' (per-channel)' if channel_wise else ' (per-layer)'}")
 
     qcfs_model = qcfs_model.to(device)  # Move new QCFS params to correct device
 
     qcfs_model, qcfs_acc = _fine_tune_qcfs(
-        qcfs_model, train_loader, test_loader, qcfs_epochs,
-        lr_weight=1e-3, lr_lambda=5e-2, device=device, verbose=verbose)
-    stats["qcfs_accuracy"] = qcfs_acc
+        qcfs_model, train_loader, val_loader, qcfs_epochs,
+        lr_weight=qcfs_lr, lr_lambda=qcfs_lambda_lr, device=device, verbose=verbose)
+    stats["qcfs_accuracy"] = stats["qcfs_val_accuracy"] = qcfs_acc if val_loader is not None else None
 
-    # Collect thresholds (scalar or per-channel)
-    for m in qcfs_model.modules():
-        if isinstance(m, QCFS):
-            t = m.thresh.abs().data.clone()
-            stats["thresholds"].append(
-                t.tolist() if t.numel() > 1 else t.item())
+    # Thresholds by layer name (effective QCFS clip point |lambda| + 1e-4)
+    stats["thresholds_by_layer"] = {
+        name: (m.effective_threshold().tolist() if m.thresh.numel() > 1 else m.effective_threshold().item())
+        for name, m in qcfs_model.named_modules() if isinstance(m, QCFS)}
+    stats["thresholds"] = list(stats["thresholds_by_layer"].values())
 
     if strategy == "qcfs_direct":
         # Direct QCFS→IF replace (no fine-tune), for deep residual models
         if verbose: print("[2/3] Direct QCFS→IF replace (no fine-tune)...")
         if_model = copy.deepcopy(qcfs_model)
         _fold_batchnorms(if_model)
-        _transfer_qcfs_to_if(if_model, stats["thresholds"], channel_wise)
+        _transfer_qcfs_to_if(if_model)
+        assert_structure_preserved(ann_model, if_model)
         if_model = if_model.to(device)  # Move new IF params to correct device
         if_model.eval()
-        if test_loader:
-            stats["if_accuracy"] = _eval_if(if_model, test_loader, device)
+        if val_loader is not None:
+            stats["if_accuracy"] = stats["if_val_accuracy"] = _eval_if(if_model, val_loader, device, T, encoding)
         return if_model, stats
 
     # --- Stage 2: Build IF model ---
@@ -424,57 +496,70 @@ def convert(ann_model, train_loader, test_loader=None,
     if_model = copy.deepcopy(qcfs_model)
     n_folded = _fold_batchnorms(if_model)
     if verbose: print(f"  Folded {n_folded} Conv→BN pairs")
-    _transfer_qcfs_to_if(if_model, stats["thresholds"], channel_wise)
+    _transfer_qcfs_to_if(if_model)
+    assert_structure_preserved(ann_model, if_model)
     if_model = if_model.to(device)  # Move new IF params to correct device
 
     # --- Stage 3: IF fine-tune ---
     if verbose: print("[3/3] IF fine-tune (BPTT + surrogate gradient)...")
     if_model, if_acc = _fine_tune_if(
-        if_model, train_loader, test_loader, if_epochs,
-        lr=3e-3, device=device, verbose=verbose)
-    stats["if_accuracy"] = if_acc
+        if_model, train_loader, val_loader, if_epochs,
+        lr=if_lr, device=device, verbose=verbose, T=T, encoding=encoding)
+    stats["if_accuracy"] = stats["if_val_accuracy"] = if_acc if val_loader is not None else None
 
     if_model.eval()
     return if_model, stats
 
 
-def _transfer_qcfs_to_if(model, thresholds, channel_wise):
-    """Replace QCFS activations with IF neurons, transferring thresholds.
+def _transfer_qcfs_to_if(model, thresholds=None, channel_wise=None):
+    """Replace every QCFS with an IFNeuron carrying that same module's threshold.
 
-    Args:
-        model: Model with QCFS activations (modified in-place).
-        thresholds: List of threshold values — scalars for per-layer,
-                    lists for per-channel.
-        channel_wise: Whether thresholds are per-channel.
+    The mapping is by module name (stable layer identity): the IF neuron that
+    replaces ``feat.1`` gets the effective threshold of the QCFS at ``feat.1``
+    (|lambda| + 1e-4, the clip point the QCFS activation uses). Per-channel
+    QCFS becomes a per-channel IF neuron. ``thresholds`` and ``channel_wise``
+    are accepted for backward compatibility and ignored: they were the source
+    of the order-dependent mismatch (NC-00 P5).
+
+    Returns {module name: threshold (float or list)}.
     """
-    thr_iter = iter(thresholds)
-    for parent_mod in list(model.modules()):
-        for name, child in list(parent_mod.named_children()):
-            if not isinstance(child, QCFS):
-                continue
-            try:
-                thr = next(thr_iter)
-            except StopIteration:
-                break
-            nc = child.num_channels  # None for per-layer, int for per-channel
-            if nc is not None:
-                # Per-channel IF
-                if isinstance(thr, list):
-                    thr_t = torch.tensor(thr, device=next(
-                        model.parameters()).device)
-                else:
-                    thr_t = torch.ones(nc) * float(thr)
-                setattr(parent_mod, name,
-                        IFNeuron(thresh=1.0, alpha=2.0, num_channels=nc))
-                getattr(parent_mod, name).thresh.copy_(thr_t)
-            else:
-                # Per-layer IF
-                if isinstance(thr, list):
-                    thr_v = float(sum(thr) / len(thr))
-                else:
-                    thr_v = float(thr)
-                setattr(parent_mod, name,
-                        IFNeuron(thresh=thr_v, alpha=2.0))
+    mapping = {}
+    for name, child in list(model.named_modules()):
+        if not isinstance(child, QCFS):
+            continue
+        parent_name, _, attr = name.rpartition(".")
+        parent = model.get_submodule(parent_name) if parent_name else model
+        thr = child.effective_threshold()
+        new_if = IFNeuron(thresh=1.0, alpha=2.0, num_channels=child.num_channels)
+        # Keep the QCFS dtype and value exactly (no round trip through a Python float).
+        new_if.register_buffer("thresh", thr.clone().reshape(new_if.thresh.shape))
+        setattr(parent, attr, new_if)
+        mapping[name] = thr.tolist() if thr.numel() > 1 else thr.item()
+    return mapping
+
+
+def _example_input(train_loader, example_input, device):
+    """Two training samples for the contract probe, without consuming loader RNG."""
+    if example_input is not None:
+        return example_input.to(device)
+    ds = getattr(train_loader, "dataset", None)
+    if ds is not None and len(ds) > 0:
+        xs = [ds[i][0] for i in range(min(2, len(ds)))]
+        return torch.stack([x if torch.is_tensor(x) else torch.as_tensor(x) for x in xs]).to(device)
+    return next(iter(train_loader))[0][:2].to(device)
+
+
+def _check_contract(model, x):
+    """Apply the conversion contract (neurocuda.contract). 5-D data: probe the
+    model the way _forward_temporal calls it (4-D-native first, then 5-D)."""
+    if x.dim() == 5:
+        try:
+            return check_convertible(model, x[:, 0])
+        except UnsupportedOperationError:
+            raise
+        except (ValueError, RuntimeError):
+            return check_convertible(model, x)
+    return check_convertible(model, x)
 
 
 # ========================================================================
