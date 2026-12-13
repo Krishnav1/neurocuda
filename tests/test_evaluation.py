@@ -79,6 +79,88 @@ def test_convert_rejects_test_loader():
         nc.convert(model, dl, test_loader=dl, qcfs_epochs=1, if_epochs=1, device="cpu", verbose=False)
 
 
+class _ReadSentinel(Dataset):
+    """Counts every sample read, to prove a loader never reached selection or training."""
+
+    def __init__(self, n=8):
+        self.x, self.y = torch.rand(n, 4), torch.randint(0, 2, (n,))
+        self.reads = 0
+
+    def __len__(self):
+        return len(self.y)
+
+    def __getitem__(self, i):
+        self.reads += 1
+        return self.x[i], self.y[i]
+
+
+@pytest.mark.parametrize("extra", [
+    (),            # convert(model, train, test_loader)            -- old 3-argument form
+    (1, 1),        # convert(model, train, test_loader, 1, 1)      -- old positional epochs
+    (1, 1, "qcfs_if_ft", False, "cpu", False),  # old fully positional call
+])
+def test_legacy_positional_test_loader_is_rejected_before_any_data_is_read(extra):
+    """R1: the old signature was convert(ann, train_loader, test_loader, ...). A third
+    positional argument must be rejected, never reinterpreted as val_loader."""
+    model = nn.Sequential(nn.Linear(4, 4), nn.ReLU(), nn.Linear(4, 2))
+    before = {k: v.clone() for k, v in model.state_dict().items()}
+    train_ds, test_ds = _ReadSentinel(), _ReadSentinel()
+    with pytest.raises(TypeError, match="exactly 2 positional arguments") as exc:
+        nc.convert(model, DataLoader(train_ds, batch_size=4), DataLoader(test_ds, batch_size=4), *extra)
+    assert "test_loader" in str(exc.value) and "val_loader=" in str(exc.value)
+    assert test_ds.reads == 0 and train_ds.reads == 0  # nothing ran: no selection on test data
+    assert all(torch.equal(before[k], v) for k, v in model.state_dict().items())
+
+
+def test_convert_options_are_keyword_only():
+    import inspect
+    params = inspect.signature(nc.convert).parameters
+    assert [n for n, p in params.items() if p.kind is p.POSITIONAL_OR_KEYWORD] == ["ann_model", "train_loader"]
+    assert params["val_loader"].kind is inspect.Parameter.KEYWORD_ONLY
+
+
+def test_finetune_val_loader_is_keyword_only():
+    import inspect
+    from neurocuda.finetune import FineTuner, finetune
+    for fn in (FineTuner.__init__, finetune):
+        assert inspect.signature(fn).parameters["val_loader"].kind is inspect.Parameter.KEYWORD_ONLY
+    snn = nn.Sequential(nn.Linear(4, 4), IFNeuron(1.0), nn.Linear(4, 2))
+    dl = DataLoader(TensorDataset(torch.rand(8, 4), torch.randint(0, 2, (8,))), batch_size=4)
+    with pytest.raises(TypeError):
+        FineTuner(snn, dl, "cpu", 16, "analog", dl)  # val_loader cannot be passed positionally
+
+
+def _convert_calls_in_repo():
+    """Every call of neurocuda's convert() in repository Python files (static AST scan)."""
+    import ast
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[1]
+    skip = {".git", ".venv", "venv", "build", "dist", "node_modules"}
+    for path in sorted(root.rglob("*.py")):
+        if skip & set(path.relative_to(root).parts):
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+        for node in ast.walk(tree):
+            if not isinstance(node, ast.Call):
+                continue
+            f = node.func
+            if (isinstance(f, ast.Name) and f.id == "convert") or (
+                    isinstance(f, ast.Attribute) and f.attr == "convert"
+                    and isinstance(f.value, ast.Name) and f.value.id in ("nc", "neurocuda")):
+                yield path.relative_to(root), node
+
+
+def test_no_repository_caller_passes_test_data_to_convert():
+    """R1: no example, script, test or package module calls convert() with a third
+    positional argument or test_loader=, apart from the deliberate rejection tests."""
+    allowed = {"tests/test_evaluation.py"}
+    calls = list(_convert_calls_in_repo())
+    assert len(calls) >= 10  # the scan really finds the callers
+    bad = [f"{p}:{n.lineno}" for p, n in calls if str(p) not in allowed and (
+        len(n.args) > 2 or any(k.arg == "test_loader" for k in n.keywords))]
+    assert bad == []
+
+
 class _GradSentinel(Dataset):
     """Records whether autograd was enabled whenever a sample is read."""
 

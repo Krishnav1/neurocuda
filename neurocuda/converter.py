@@ -305,6 +305,19 @@ def _eval_if(if_model, loader, device, T=DEFAULT_CONVERT_T, encoding="analog"):
     return 100.0 * correct / total
 
 
+def evaluate_converted(snn_model, loader, *, T=DEFAULT_CONVERT_T, encoding="analog", device=None):
+    """Accuracy (%) of a converted SNN, measured exactly as convert() measures
+    validation accuracy: static (2-D/4-D) data runs for T steps with the given
+    encoding, 5-D data uses its own frames; state is reset per batch.
+
+    Intended for the single final test-set measurement after convert(); it does
+    no selection or training.
+    """
+    if device is None:
+        device = next(snn_model.parameters()).device
+    return _eval_if(snn_model, loader, device, T=T, encoding=encoding)
+
+
 def _fine_tune_if(if_model, train_loader, val_loader, epochs,
                   lr, device, verbose, T=DEFAULT_CONVERT_T, encoding="analog"):
     """Fine-tune IF model with BPTT over T steps (static data) or the frames (5-D data)."""
@@ -346,7 +359,7 @@ def _fine_tune_if(if_model, train_loader, val_loader, epochs,
 # Main API
 # ========================================================================
 
-def convert(ann_model, train_loader, val_loader=None,
+def convert(ann_model, train_loader, *legacy_positional, val_loader=None,
             qcfs_epochs=5, if_epochs=5, strategy="auto",
             channel_wise=True, device=None, verbose=True,
             T=DEFAULT_CONVERT_T, encoding="analog", example_input=None,
@@ -357,10 +370,14 @@ def convert(ann_model, train_loader, val_loader=None,
       1. QCFS calibration (learns per-layer thresholds)
       2. IF replace + surrogate-gradient BPTT fine-tune (adapts weights)
 
+    Only ``ann_model`` and ``train_loader`` are positional; every other argument
+    is keyword-only. (The old signature took ``test_loader`` as the third
+    positional argument; such calls are rejected, never reinterpreted.)
+
     Args:
         ann_model: Trained PyTorch model with ReLU activations
         train_loader: DataLoader for training data
-        val_loader: Optional validation DataLoader. Used only to select the best
+        val_loader: Optional validation DataLoader (keyword-only). Used only to select the best
            QCFS and IF epochs. Must be disjoint from the training data; never
            pass the final test set (evaluate it once, separately, with
            neurocuda.evaluation.evaluate()).
@@ -386,7 +403,8 @@ def convert(ann_model, train_loader, val_loader=None,
         qcfs_L: QCFS quantisation levels L (default 8).
 
     Raises:
-        TypeError: test_loader was given. It used to select checkpoints on test
+        TypeError: a third positional argument was given (legacy positional
+           test_loader / qcfs_epochs ...), or test_loader was given. It used to select checkpoints on test
            data and has been removed; pass validation data as val_loader.
         UnsupportedOperationError: the model is outside the conversion contract
            (neurocuda.contract): unsupported modules, shared or functional
@@ -399,6 +417,15 @@ def convert(ann_model, train_loader, val_loader=None,
                (qcfs_val_accuracy, if_val_accuracy; legacy aliases qcfs_accuracy,
                if_accuracy), or None without val_loader.
     """
+    if legacy_positional:
+        raise TypeError(
+            f"convert() takes exactly 2 positional arguments (ann_model, train_loader) but "
+            f"{2 + len(legacy_positional)} were given. The old third positional argument was "
+            "test_loader, which selected checkpoints on test data; it is not accepted and is "
+            "never reinterpreted as validation data. Pass a validation loader that is disjoint "
+            "from both training and test data as val_loader=..., pass every other option by "
+            "keyword, and evaluate the test set once, separately "
+            "(neurocuda.converter.evaluate_converted or neurocuda.evaluation.evaluate).")
     if test_loader is not None:
         raise TypeError(
             "convert(test_loader=...) was removed: it selected checkpoints on test data. "

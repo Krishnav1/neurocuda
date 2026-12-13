@@ -29,6 +29,8 @@ import torch.nn as nn
 from torch.utils.data import DataLoader, TensorDataset
 
 from neurocuda import convert, measure_sparsity, to_nir
+from neurocuda.converter import evaluate_converted
+from neurocuda.evaluation import train_val_split
 from neurocuda.hub import MODEL_REGISTRY
 from models import IFNeuron, LIFNeuron, reset_spiking
 
@@ -54,9 +56,12 @@ def export_nmnist_cnn_snn():
     train_data = torch.load("./data/nmnist_train.pt", map_location="cpu", weights_only=False)
     test_data = torch.load("./data/nmnist_test.pt", map_location="cpu", weights_only=False)
     n_train = min(20000, len(train_data["data"]))
-    train_loader = DataLoader(
+    # Disjoint 10% validation split of the training data (selection inside convert()).
+    train_sub, val_sub, _ = train_val_split(
         TensorDataset(train_data["data"][:n_train], train_data["targets"][:n_train]),
-        batch_size=128, shuffle=True)
+        max(1, n_train // 10), seed=0)
+    train_loader = DataLoader(train_sub, batch_size=128, shuffle=True)
+    val_loader = DataLoader(val_sub, batch_size=128)
     test_loader = DataLoader(
         TensorDataset(test_data["data"][:2000], test_data["targets"][:2000]),
         batch_size=128)
@@ -117,7 +122,7 @@ def export_nmnist_cnn_snn():
     snn_model, stats = convert(
         ann_model,
         train_loader,
-        test_loader=test_loader,
+        val_loader=val_loader,
         qcfs_epochs=3,
         if_epochs=3,
         strategy="qcfs_if_ft",
@@ -127,8 +132,8 @@ def export_nmnist_cnn_snn():
     )
     conv_time = time.time() - t0
 
-    qcfs_acc = stats["qcfs_accuracy"]
-    if_acc = stats["if_accuracy"]
+    qcfs_acc = stats["qcfs_val_accuracy"]  # validation split
+    if_acc = evaluate_converted(snn_model, test_loader, T=stats["T"], encoding=stats["encoding"], device=device)
 
     # Measure sparsity
     sparsity, _, _, _ = measure_sparsity(snn_model, test_loader, device=device, max_batches=20)
@@ -146,7 +151,7 @@ def export_nmnist_cnn_snn():
     card = {
         "name": "neurocuda/cnn-nmnist-snn",
         "export_date": time.strftime("%Y-%m-%d"),
-        "qcfs_accuracy": qcfs_acc,
+        "qcfs_val_accuracy": qcfs_acc,  # validation split, not test
         "if_accuracy": if_acc,
         "gap": 99.70 - if_acc,
         "sparsity": sparsity,
@@ -171,9 +176,12 @@ def export_robotics_snn():
     train_data = torch.load("./data/nmnist_train.pt", map_location="cpu", weights_only=False)
     test_data = torch.load("./data/nmnist_test.pt", map_location="cpu", weights_only=False)
     n_train = min(20000, len(train_data["data"]))
-    train_loader = DataLoader(
+    # Disjoint 10% validation split of the training data (selection inside convert()).
+    train_sub, val_sub, _ = train_val_split(
         TensorDataset(train_data["data"][:n_train], train_data["targets"][:n_train]),
-        batch_size=128, shuffle=True)
+        max(1, n_train // 10), seed=0)
+    train_loader = DataLoader(train_sub, batch_size=128, shuffle=True)
+    val_loader = DataLoader(val_sub, batch_size=128)
     test_loader = DataLoader(
         TensorDataset(test_data["data"][:2000], test_data["targets"][:2000]),
         batch_size=128)
@@ -215,7 +223,7 @@ def export_robotics_snn():
     snn_model, stats = convert(
         ann_model,
         train_loader,
-        test_loader=test_loader,
+        val_loader=val_loader,
         qcfs_epochs=5,
         if_epochs=5,
         strategy="qcfs_if_ft",
@@ -225,7 +233,7 @@ def export_robotics_snn():
     )
     conv_time = time.time() - t0
 
-    if_acc = stats["if_accuracy"]
+    if_acc = evaluate_converted(snn_model, test_loader, T=stats["T"], encoding=stats["encoding"], device=device)
     sparsity, _, _, _ = measure_sparsity(snn_model, test_loader, device=device, max_batches=10)
 
     print(f"  IF: {if_acc:.2f}% | Gap: {99.70 - if_acc:.2f}%")
@@ -262,7 +270,10 @@ def export_mlp_mnist_snn():
     transform = transforms.Compose([transforms.ToTensor(), transforms.Normalize((0.1307,), (0.3081,))])
     mnist_train = datasets.MNIST("./data", train=True, download=True, transform=transform)
     mnist_test = datasets.MNIST("./data", train=False, download=True, transform=transform)
+    # Disjoint 5,000-image validation split of the training set (selection inside convert()).
+    mnist_train, mnist_val, _ = train_val_split(mnist_train, 5000, seed=0)
     train_loader = DataLoader(mnist_train, batch_size=128, shuffle=True)
+    val_loader = DataLoader(mnist_val, batch_size=128)
     test_loader = DataLoader(mnist_test, batch_size=128)
 
     # Build a simple MLP with ReLU
@@ -316,7 +327,7 @@ def export_mlp_mnist_snn():
     snn_model, stats = convert(
         ann_model,
         train_loader,
-        test_loader=test_loader,
+        val_loader=val_loader,
         qcfs_epochs=2,
         if_epochs=2,
         strategy="qcfs_if_ft",
@@ -325,7 +336,7 @@ def export_mlp_mnist_snn():
         verbose=False,
     )
 
-    if_acc = stats["if_accuracy"]
+    if_acc = evaluate_converted(snn_model, test_loader, T=stats["T"], encoding=stats["encoding"], device=device)
     print(f"  IF: {if_acc:.2f}% | Gap: {ann_acc - if_acc:.2f}%")
 
     # Save under canonical hub names (if1/if2), not export-time relu* names

@@ -40,7 +40,7 @@ class FineTuner:
         grad_clip: max gradient norm (None disables clipping).
     """
 
-    def __init__(self, snn_model, train_loader, device=None, T=16, encoding="analog",
+    def __init__(self, snn_model, train_loader, device=None, *, T=16, encoding="analog",
                  val_loader=None, threshold_lr=None, grad_clip=1.0):
         self.snn = snn_model
         self.loader = train_loader
@@ -115,7 +115,7 @@ class FineTuner:
         return self.snn
 
 
-def finetune(snn_model, train_loader, epochs=3, device=None, lr_schedule=None, T=16, encoding="analog",
+def finetune(snn_model, train_loader, epochs=3, device=None, lr_schedule=None, *, T=16, encoding="analog",
              val_loader=None, threshold_lr=None):
     """
     Fine-tune a converted SNN with surrogate-gradient BPTT (see module docstring).

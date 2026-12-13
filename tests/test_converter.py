@@ -226,13 +226,13 @@ class TestBNFolding:
 class TestConvert:
     """End-to-end conversion tests with synthetic data."""
 
-    def test_convert_4d_model_no_crash(self, device, train_loader, test_loader):
+    def test_convert_4d_model_no_crash(self, device, train_loader, val_loader):
         """convert() runs on 4D-native model without crashing."""
         model = SimpleCNN4D(act_factory=nn.ReLU).to(device)
         snn, stats = convert(
             model,
             train_loader,
-            val_loader=test_loader,
+            val_loader=val_loader,
             qcfs_epochs=1,
             if_epochs=1,
             strategy="qcfs_if_ft",
@@ -244,13 +244,13 @@ class TestConvert:
         assert "strategy" in stats
         assert "if_accuracy" in stats
 
-    def test_convert_5d_model_no_crash(self, device, train_loader_5d, test_loader_5d):
+    def test_convert_5d_model_no_crash(self, device, train_loader_5d, val_loader_5d):
         """convert() runs on 5D-native model without crashing."""
         model = SimpleCNN5D(act_factory=nn.ReLU).to(device)
         snn, stats = convert(
             model,
             train_loader_5d,
-            val_loader=test_loader_5d,
+            val_loader=val_loader_5d,
             qcfs_epochs=1,
             if_epochs=1,
             strategy="qcfs_if_ft",
@@ -261,13 +261,13 @@ class TestConvert:
         assert snn is not None
         assert "strategy" in stats
 
-    def test_convert_channel_wise(self, device, train_loader, test_loader):
+    def test_convert_channel_wise(self, device, train_loader, val_loader):
         """convert() with channel_wise=True runs without crashing."""
         model = SimpleCNN4D(act_factory=nn.ReLU).to(device)
         snn, stats = convert(
             model,
             train_loader,
-            val_loader=test_loader,
+            val_loader=val_loader,
             qcfs_epochs=1,
             if_epochs=1,
             strategy="qcfs_if_ft",
@@ -313,13 +313,13 @@ class TestConvert:
                 break
         assert has_spiking, "Converted model should have IF/LIF activations"
 
-    def test_convert_accuracy_improves_over_epochs(self, device, train_loader, test_loader):
+    def test_convert_accuracy_improves_over_epochs(self, device, train_loader, val_loader):
         """IF accuracy should be non-random (above chance) after conversion."""
         model = SimpleCNN4D(act_factory=nn.ReLU).to(device)
         _, stats = convert(
             model,
             train_loader,
-            val_loader=test_loader,
+            val_loader=val_loader,
             qcfs_epochs=3,
             if_epochs=3,
             strategy="qcfs_if_ft",

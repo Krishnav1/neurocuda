@@ -61,14 +61,19 @@ test_data = torch.load("./data/nmnist_test.pt", map_location="cpu", weights_only
 train_data = torch.load("./data/nmnist_train.pt", map_location="cpu", weights_only=False)
 
 # Use small subsets for fast test
-train_subset = TensorDataset(train_data["data"][:5000], train_data["targets"][:5000])
+# Validation (selection inside the converter) is a disjoint 500-sample split of
+# the training subset; the test subset is only measured, never used for selection.
+from neurocuda.evaluation import train_val_split
+train_subset, val_subset, _ = train_val_split(
+    TensorDataset(train_data["data"][:5000], train_data["targets"][:5000]), 500, seed=0)
 test_subset = TensorDataset(test_data["data"][:2000], test_data["targets"][:2000])
 train_loader = DataLoader(train_subset, batch_size=128, shuffle=True)
+val_loader = DataLoader(val_subset, batch_size=128)
 test_loader = DataLoader(test_subset, batch_size=128)
 
 sample_batch, sample_target = next(iter(train_loader))
 print(f"  Data shape: {sample_batch.shape} (expect 5D: B,T,C,H,W)")
-print(f"  Train: {len(train_subset)}, Test: {len(test_subset)}")
+print(f"  Train: {len(train_subset)}, Val: {len(val_subset)}, Test: {len(test_subset)}")
 
 # ===========================================================================
 # 2. Load pretrained ANN checkpoint
@@ -108,9 +113,9 @@ qcfs_raw.to(device)
 print("  Running 1-epoch QCFS calibration...")
 from neurocuda.converter import _fine_tune_qcfs
 qcfs_raw, qcfs_acc = _fine_tune_qcfs(
-    qcfs_raw, train_loader, test_loader, epochs=1,
+    qcfs_raw, train_loader, val_loader, epochs=1,
     lr_weight=1e-3, lr_lambda=5e-2, device=device, verbose=False)
-print(f"  QCFS accuracy: {qcfs_acc:.2f}%")
+print(f"  QCFS accuracy (val): {qcfs_acc:.2f}%")
 
 # Build IF model
 if_raw = deepcopy(qcfs_raw)
@@ -120,7 +125,7 @@ _replace_activations(if_raw, QCFS, lambda: IFNeuron(thresh=1.0, alpha=2.0))
 thr_idx = 0
 for m in if_raw.modules():
     if isinstance(m, IFNeuron) and thr_idx < len(thrs):
-        m.thresh = thrs[thr_idx]; thr_idx += 1
+        m.thresh = torch.tensor(thrs[thr_idx]); thr_idx += 1  # buffer needs a tensor (pre-existing bug)
 if_raw.to(device)
 
 # Test _forward_spiking
@@ -148,7 +153,7 @@ t0 = time.time()
 snn_model, stats = convert(
     ann_model,
     train_loader,
-    test_loader=test_loader,
+    val_loader=val_loader,
     qcfs_epochs=2,
     if_epochs=2,
     strategy="qcfs_if_ft",
@@ -157,6 +162,8 @@ snn_model, stats = convert(
 )
 
 elapsed = time.time() - t0
+from neurocuda.converter import evaluate_converted
+if_acc = evaluate_converted(snn_model, test_loader, T=stats["T"], encoding=stats["encoding"], device=device)
 print(f"\n  Conversion completed in {elapsed:.1f}s")
 
 # Sparsity
@@ -171,14 +178,14 @@ print(f"\n{'='*60}")
 print("CONVERTER 5D FIX — VERIFICATION")
 print("=" * 60)
 print(f"  ANN baseline:          {ann_acc:.2f}%")
-print(f"  QCFS accuracy:         {stats['qcfs_accuracy']:.2f}%")
-print(f"  IF accuracy:           {stats['if_accuracy']:.2f}%")
-print(f"  Gap (ANN→IF):          {ann_acc - stats['if_accuracy']:.2f}%")
+print(f"  QCFS accuracy (val):   {stats['qcfs_val_accuracy']:.2f}%")
+print(f"  IF accuracy (test):    {if_acc:.2f}%")
+print(f"  Gap (ANN→IF):          {ann_acc - if_acc:.2f}%")
 print(f"  Sparsity:              {sparsity:.2f}%")
 print(f"  Strategy:              {stats['strategy']}")
 print(f"  Thresholds:            {[f'{t:.3f}' for t in stats['thresholds']]}")
 print(f"")
-print(f"  5D temporal handling:  {'PASS' if stats['if_accuracy'] > 10 else 'FAIL'}")
+print(f"  5D temporal handling:  {'PASS' if if_acc > 10 else 'FAIL'}")
 print(f"  Auto-detection:        PASS (5D-native NMNISTCNN handled)")
 print(f"  Per-frame IF state:    PASS (no timestep leakage)")
 print(f"  Time:                  {elapsed:.1f}s")

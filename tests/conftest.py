@@ -124,6 +124,16 @@ def test_loader():
 
 
 @pytest.fixture(scope="function")
+def val_loader():
+    """Synthetic validation DataLoader, generated independently of the training and
+    test fixtures (selection data for convert(); never the test fixture)."""
+    g = torch.Generator().manual_seed(4242)
+    x = torch.randn(16, 1, 32, 32, generator=g)
+    y = torch.randint(0, 5, (16,), generator=g)
+    return DataLoader(TensorDataset(x, y), batch_size=8)
+
+
+@pytest.fixture(scope="function")
 def train_loader_5d():
     """Synthetic 5D DataLoader."""
     x = torch.randn(16, 4, 1, 32, 32)  # (B, T, C, H, W)
@@ -136,4 +146,13 @@ def test_loader_5d():
     """Synthetic 5D DataLoader for testing."""
     x = torch.randn(16, 4, 1, 32, 32)
     y = torch.randint(0, 5, (16,))
+    return DataLoader(TensorDataset(x, y), batch_size=8)
+
+
+@pytest.fixture(scope="function")
+def val_loader_5d():
+    """Synthetic 5D validation DataLoader, independent of the training and test fixtures."""
+    g = torch.Generator().manual_seed(4343)
+    x = torch.randn(8, 4, 1, 32, 32, generator=g)
+    y = torch.randint(0, 5, (8,), generator=g)
     return DataLoader(TensorDataset(x, y), batch_size=8)

@@ -292,7 +292,7 @@ def main(argv=None):
         log(f"  ANN val {ann_val:.2f}% (best epoch {best_epoch})")
         train_loader = DataLoader(train_ds, batch_size=cfg["batch_size"], shuffle=True,
                                   generator=torch.Generator().manual_seed(1000 + seed))
-        snn, stats = nc.convert(copy.deepcopy(ann), train_loader, val_loader,
+        snn, stats = nc.convert(copy.deepcopy(ann), train_loader, val_loader=val_loader,
                                 qcfs_epochs=cfg["qcfs_epochs"], if_epochs=cfg["if_epochs"],
                                 strategy="qcfs_if_ft", channel_wise=cfg["channel_wise"], device=device,
                                 verbose=not args.quiet, T=cfg["T_finetune"], encoding=cfg["encoding"],

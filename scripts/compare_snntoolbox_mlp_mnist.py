@@ -138,13 +138,16 @@ def eval_torch_ann(model, x_test, y_test, batch=256):
 
 def run_neurocuda(pt_ann, x_train, y_train, x_test, y_test, T=32, qcfs_epochs=3, if_epochs=3):
     import neurocuda as nc
+    from neurocuda.evaluation import train_val_split
     from models import reset_spiking
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    train_loader = DataLoader(
-        TensorDataset(torch.from_numpy(x_train), torch.from_numpy(y_train)),
-        batch_size=128, shuffle=True,
-    )
+    # Disjoint 5,000-sample validation split of the training data (selection
+    # inside convert()); the test set below is only measured once.
+    train_sub, val_sub, _ = train_val_split(
+        TensorDataset(torch.from_numpy(x_train), torch.from_numpy(y_train)), 5000, seed=0)
+    train_loader = DataLoader(train_sub, batch_size=128, shuffle=True)
+    val_loader = DataLoader(val_sub, batch_size=256, shuffle=False)
     test_loader = DataLoader(
         TensorDataset(torch.from_numpy(x_test), torch.from_numpy(y_test)),
         batch_size=256, shuffle=False,
@@ -154,7 +157,7 @@ def run_neurocuda(pt_ann, x_train, y_train, x_test, y_test, T=32, qcfs_epochs=3,
     snn, stats = nc.convert(
         pt_ann,
         train_loader,
-        test_loader=test_loader,
+        val_loader=val_loader,
         qcfs_epochs=qcfs_epochs,
         if_epochs=if_epochs,
         strategy="qcfs_if_ft",
@@ -186,8 +189,8 @@ def run_neurocuda(pt_ann, x_train, y_train, x_test, y_test, T=32, qcfs_epochs=3,
         "method": "QCFS→IF + BPTT FT",
         "snn_accuracy": snn_acc,
         "convert_stats": {
-            "qcfs_accuracy": stats.get("qcfs_accuracy"),
-            "if_accuracy": stats.get("if_accuracy"),
+            "qcfs_val_accuracy": stats.get("qcfs_val_accuracy"),
+            "if_val_accuracy": stats.get("if_val_accuracy"),
         },
         "T": T,
         "convert_seconds": convert_s,
