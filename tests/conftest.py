@@ -5,10 +5,21 @@ All tests use synthetic data — no downloads, no pretrained checkpoints.
 Tests should run in <30 seconds total on CPU, <10 seconds on CUDA.
 """
 
+import random
+
+import numpy as np
 import pytest
 import torch
 import torch.nn as nn
 from torch.utils.data import DataLoader, TensorDataset
+
+
+@pytest.fixture(autouse=True)
+def _seed_everything():
+    """Seed Python, NumPy and torch before every test so results are reproducible."""
+    random.seed(0)
+    np.random.seed(0)
+    torch.manual_seed(0)
 
 
 # ===========================================================================

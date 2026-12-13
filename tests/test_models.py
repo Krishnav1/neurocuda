@@ -13,7 +13,7 @@ import torch.nn as nn
 import sys, os
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-from models import QCFS, IFNeuron, LIFNeuron, reset_spiking, surrogate_spike
+from neurocuda.models import QCFS, IFNeuron, LIFNeuron, reset_spiking, surrogate_spike
 
 
 # ===========================================================================

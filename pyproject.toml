@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=61.0", "wheel"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -31,6 +31,7 @@ requires-python = ">=3.10"
 dependencies = [
     "torch>=2.0.0",
     "numpy>=1.24.0",
+    "snntorch>=0.9.0",  # imported at package load (neurocuda.finetune)
 ]
 
 [project.optional-dependencies]
@@ -42,19 +43,33 @@ all = [
     "gymnasium>=1.0",
     "tonic>=1.0",
     "torchvision>=0.15",
+    "huggingface_hub",
 ]
 nir = ["nir>=1.0", "nirtorch>=2.6"]
 lava = ["nir>=1.0", "nirtorch>=2.6"]  # lava-nc: install separately on Py3.10 INRC Linux
 neurobench = ["neurobench>=2.3"]
 rl = ["gymnasium>=1.0"]
 data = ["tonic>=1.0", "torchvision>=0.15"]
+hub = ["huggingface_hub"]  # neurocuda.hub.load() downloads from the HuggingFace Hub
+dev = ["pytest>=7"]
 
 [project.urls]
-Homepage = "https://github.com/neurocuda/neurocuda"
-Documentation = "https://github.com/neurocuda/neurocuda#readme"
-Repository = "https://github.com/neurocuda/neurocuda.git"
-Issues = "https://github.com/neurocuda/neurocuda/issues"
+Homepage = "https://github.com/Krishnav1/neurocuda"
+Documentation = "https://github.com/Krishnav1/neurocuda#readme"
+Repository = "https://github.com/Krishnav1/neurocuda.git"
+Issues = "https://github.com/Krishnav1/neurocuda/issues"
+
+[tool.setuptools.packages.find]
+include = ["neurocuda", "neurocuda.*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 python_files = ["test_*.py"]
+addopts = "-ra --strict-markers"
+xfail_strict = true
+markers = [
+    "dataset: needs a dataset on disk (NEUROCUDA_DATA_DIR); skipped otherwise",
+    "checkpoint: needs a trained checkpoint (NEUROCUDA_CHECKPOINT); skipped otherwise",
+    "gpu: needs CUDA",
+    "hardware: needs physical neuromorphic hardware; never run in CI",
+]

@@ -76,10 +76,7 @@ class LoihiBackend:
 
     def run(self, compiled_model, input_data, T: int = 64):
         """Run SNN inference with Loihi 2 precision."""
-        try:
-            from models import IFNeuron, LIFNeuron, reset_spiking
-        except ImportError:
-            from ..models import IFNeuron, LIFNeuron, reset_spiking  # type: ignore
+        from ..models import IFNeuron, LIFNeuron, reset_spiking
 
         compiled_model.to(input_data.device)
         is_spiking = any(

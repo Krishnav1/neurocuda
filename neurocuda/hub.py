@@ -494,7 +494,7 @@ def load(model_name, device=None, use_hf=True):
 
 def _build_model(model_name, device):
     """Build the correct model architecture for a given hub model."""
-    from models import IFNeuron, LIFNeuron
+    from .models import IFNeuron, LIFNeuron
 
     # --- Event Camera / NMNIST models ---
     # Architecture matches POST-conversion state: BN folded, activations renamed
@@ -583,7 +583,7 @@ def _build_model(model_name, device):
 
     # --- CIFAR-10 ResNet/SEW-ResNet/StrongCNN ---
     elif any(x in model_name for x in ["resnet", "cifar10", "strongcnn", "sew"]):
-        from models import resnet18_cifar
+        from .models import resnet18_cifar
         print(f"  Note: {model_name} uses ResNet-18 architecture from models.py")
         print(f"  Full SNN weights require the conversion pipeline.")
         print(f"  Run: python gate3_qcfs_convert.py --seed 0")

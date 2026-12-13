@@ -10,7 +10,7 @@ from torch.utils.data import DataLoader, TensorDataset
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from models import IFNeuron, reset_spiking
+from neurocuda.models import IFNeuron, reset_spiking
 import neurocuda as nc
 from neurocuda.verify import verify, GATE_L2_MAX_GAP_PCT
 

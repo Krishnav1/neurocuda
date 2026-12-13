@@ -20,13 +20,7 @@ import torch.nn as nn
 
 _device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
-# Import from parent package
-try:
-    from ..models import QCFS, IFNeuron, LIFNeuron, reset_spiking, surrogate_spike
-except ImportError:
-    import sys, os
-    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    from models import QCFS, IFNeuron, LIFNeuron, reset_spiking, surrogate_spike
+from .models import QCFS, IFNeuron, LIFNeuron, reset_spiking, surrogate_spike
 
 
 # ========================================================================
