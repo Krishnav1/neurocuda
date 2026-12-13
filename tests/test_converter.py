@@ -232,7 +232,7 @@ class TestConvert:
         snn, stats = convert(
             model,
             train_loader,
-            test_loader=test_loader,
+            val_loader=test_loader,
             qcfs_epochs=1,
             if_epochs=1,
             strategy="qcfs_if_ft",
@@ -250,7 +250,7 @@ class TestConvert:
         snn, stats = convert(
             model,
             train_loader_5d,
-            test_loader=test_loader_5d,
+            val_loader=test_loader_5d,
             qcfs_epochs=1,
             if_epochs=1,
             strategy="qcfs_if_ft",
@@ -267,7 +267,7 @@ class TestConvert:
         snn, stats = convert(
             model,
             train_loader,
-            test_loader=test_loader,
+            val_loader=test_loader,
             qcfs_epochs=1,
             if_epochs=1,
             strategy="qcfs_if_ft",
@@ -319,7 +319,7 @@ class TestConvert:
         _, stats = convert(
             model,
             train_loader,
-            test_loader=test_loader,
+            val_loader=test_loader,
             qcfs_epochs=3,
             if_epochs=3,
             strategy="qcfs_if_ft",
