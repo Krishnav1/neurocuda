@@ -350,7 +350,7 @@ def convert(ann_model, train_loader, val_loader=None,
             qcfs_epochs=5, if_epochs=5, strategy="auto",
             channel_wise=True, device=None, verbose=True,
             T=DEFAULT_CONVERT_T, encoding="analog", example_input=None,
-            qcfs_lr=1e-3, qcfs_lambda_lr=5e-2, if_lr=3e-3, test_loader=None):
+            qcfs_lr=1e-3, qcfs_lambda_lr=5e-2, if_lr=3e-3, qcfs_L=8, test_loader=None):
     """Convert a trained ANN to a spiking neural network.
 
     Two-stage pipeline:
@@ -383,6 +383,7 @@ def convert(ann_model, train_loader, val_loader=None,
            (default 5e-2; 0 freezes them).
         if_lr: IF fine-tuning learning rate for weights (default 3e-3). IF
            thresholds stay fixed during IF fine-tuning.
+        qcfs_L: QCFS quantisation levels L (default 8).
 
     Raises:
         TypeError: test_loader was given. It used to select checkpoints on test
@@ -413,7 +414,7 @@ def convert(ann_model, train_loader, val_loader=None,
 
     stats = {"strategy": strategy, "channel_wise": channel_wise, "T": T, "encoding": encoding,
              "selection": "validation" if val_loader is not None else "last epoch (no val_loader)",
-             "learning_rates": {"qcfs": qcfs_lr, "qcfs_lambda": qcfs_lambda_lr, "if": if_lr},
+             "learning_rates": {"qcfs": qcfs_lr, "qcfs_lambda": qcfs_lambda_lr, "if": if_lr}, "qcfs_L": qcfs_L,
              "qcfs_accuracy": None, "if_accuracy": None, "thresholds": []}
 
     ann_model = ann_model.to(device)
@@ -429,11 +430,11 @@ def convert(ann_model, train_loader, val_loader=None,
     if channel_wise:
         n = _replace_activations_cs(qcfs_model, (nn.ReLU,),
                                      lambda num_channels: QCFS(
-                                         L=8, thresh_init=2.0,
+                                         L=qcfs_L, thresh_init=2.0,
                                          num_channels=num_channels))
     else:
         n = _replace_activations(qcfs_model, (nn.ReLU,),
-                                 lambda: QCFS(L=8, thresh_init=2.0))
+                                 lambda: QCFS(L=qcfs_L, thresh_init=2.0))
     if verbose: print(f"  Replaced {n} activations → QCFS"
                       f"{' (per-channel)' if channel_wise else ' (per-layer)'}")
 
