@@ -14,6 +14,8 @@ Validated: 0/100K spike diffs vs Loihi 2 mathematical model.
 Reference: Intel Loihi 2 Technology Brief (2021)
            Davies et al., "Loihi 2: A Neuromorphic Manycore Processor"
 """
+import copy
+
 import torch
 import numpy as np
 from typing import Any, Dict
@@ -40,15 +42,26 @@ class LoihiBackend:
         self.thr_bits = thr_bits
         self._quantized = False
 
-    def compile(self, snn_model, **kwargs) -> Any:
-        """Quantize weights to Loihi 2 precision (8-bit signed per-channel)."""
-        self._quantize_weights(snn_model)
-        self._quantized = True
-        snn_model.eval()
-        return snn_model
+    compile_options = ("T", "calibrate")
+
+    def compile(self, snn_model, T=None, calibrate=True) -> Any:
+        """Return an eval-mode copy with weights quantised to 8-bit levels.
+
+        Conv2d weights use one scale per output channel, Linear weights one
+        scale per tensor. calibrate=False skips quantisation (float weights).
+        The caller's model is not modified. T, if given, becomes the default
+        T of run() for this compiled model.
+        """
+        compiled = copy.deepcopy(snn_model)
+        if calibrate:
+            self._quantize_weights(compiled)
+        self._quantized = bool(calibrate)
+        compiled.eval()
+        compiled.neurocuda_T = T
+        return compiled
 
     def _quantize_weights(self, model):
-        """Quantize all Conv2d and Linear weights to 8-bit signed per-channel."""
+        """Quantize Conv2d (per output channel) and Linear (per tensor) weights to signed 8-bit levels."""
         for name, param in model.named_parameters():
             if 'weight' not in name or param.dim() < 2:
                 continue

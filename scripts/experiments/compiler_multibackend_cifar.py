@@ -66,6 +66,7 @@ th=[max(float(np.percentile(v,95.0)),0.01) for v in all_vals]
 
 sg=surrogate.fast_sigmoid(slope=25)
 class SNN(nn.Module):
+    neurocuda_timesteps = T_SNN  # forward() runs its own T_SNN-step loop (NC-01C+D compile contract)
     def __init__(self):
         super().__init__()
         self.c1=nn.Conv2d(3,64,3,stride=2,padding=1,bias=True);self.c1.load_state_dict({k:v for k,v in ann.c1.state_dict().items()})

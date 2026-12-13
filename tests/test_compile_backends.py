@@ -18,12 +18,15 @@ import torch.nn as nn
 from snntorch import surrogate
 
 import neurocuda as nc
+from neurocuda.models import IFNeuron
 
 T_STEPS = 4
 
 
 class TinyLeakySNN(nn.Module):
     """Same structure as the experiment script's SNN (conv -> Leaky ×2 -> pool -> fc), much smaller."""
+
+    neurocuda_timesteps = T_STEPS  # forward() runs its own T_STEPS loop
 
     def __init__(self, thresholds=(0.5, 0.5)):
         super().__init__()
@@ -133,13 +136,129 @@ def test_loihi_energy_metadata_has_expected_fields(tiny_snn):
     assert energy["total_synapses"] > 0
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="Known defect NC-00 P2: LoihiBackend.compile() quantises the caller's model "
-    "weights in place. Fix planned in NC-01C+D; this test must then pass.",
-)
+# ---------------------------------------------------------------- C2 compile contract
+class IFNet(nn.Module):
+    """Stepwise IF network with a buffer-carrying BatchNorm (state to check)."""
+
+    def __init__(self):
+        super().__init__()
+        self.fc1 = nn.Linear(16, 8)
+        self.bn = nn.BatchNorm1d(8)
+        self.if1 = IFNeuron(thresh=0.5)
+        self.fc2 = nn.Linear(8, 3)
+
+    def forward(self, x):
+        return self.fc2(self.if1(self.bn(self.fc1(x))))
+
+
+def _snapshot(model):
+    return ({k: v.detach().clone() for k, v in model.state_dict().items()},
+            {k: v.device for k, v in model.state_dict().items()},
+            [m.training for m in model.modules()],
+            [id(p) for p in model.parameters()])
+
+
+@pytest.mark.parametrize("target", ["gpu", "cpu", "loihi"])
+@pytest.mark.parametrize("train_mode", [True, False])
+def test_compile_does_not_modify_caller_model(target, train_mode):
+    # NC-00 P2: LoihiBackend.compile() quantised the caller's weights in place, and
+    # every backend switched the caller's model to eval mode.
+    torch.manual_seed(0)
+    model = IFNet().train(train_mode)
+    sd, dev, modes, ids = _snapshot(model)
+    result = nc.compile(model, target=target, T=5)
+    sd2, dev2, modes2, ids2 = _snapshot(model)
+    assert sd.keys() == sd2.keys()
+    assert all(torch.equal(sd[k], sd2[k]) for k in sd), [k for k in sd if not torch.equal(sd[k], sd2[k])]
+    assert dev == dev2 and modes == modes2 and ids == ids2
+    assert result["compiled_model"] is not model
+    assert not result["compiled_model"].training
+
+
+@pytest.mark.parametrize("target", ["gpu", "cpu", "loihi"])
+def test_backend_compile_called_directly_does_not_modify_model(target):
+    from neurocuda.backends import get_backend
+    model = IFNet().train()
+    sd, dev, modes, _ = _snapshot(model)
+    get_backend(target).compile(model)
+    sd2, dev2, modes2, _ = _snapshot(model)
+    assert all(torch.equal(sd[k], sd2[k]) for k in sd) and dev == dev2 and modes == modes2
+
+
 def test_loihi_compile_does_not_modify_caller_model(tiny_snn):
     before = copy.deepcopy(tiny_snn.state_dict())
     nc.compile(tiny_snn, target="loihi", T=T_STEPS)
     after = tiny_snn.state_dict()
     assert all(torch.equal(before[k], after[k]) for k in before)
+
+
+@pytest.mark.parametrize("target", ["gpu", "cpu", "loihi"])
+def test_T_is_forwarded_to_backend_run(target):
+    torch.manual_seed(0)
+    result = nc.compile(IFNet(), target=target, T=7)
+    compiled = result["compiled_model"]
+    assert compiled.neurocuda_T == 7 and result["metadata"]["T"] == 7
+    calls = {"n": 0}
+    compiled.if1.register_forward_hook(lambda *a: calls.__setitem__("n", calls["n"] + 1))
+    result["backend"].run(compiled, torch.rand(2, 16))       # no T: compile's T
+    assert calls["n"] == 7
+    result["backend"].run(compiled, torch.rand(2, 16), T=3)  # explicit T wins
+    assert calls["n"] == 10
+
+
+def test_default_T_is_reported():
+    result = nc.compile(IFNet(), target="cpu")
+    assert result["metadata"]["T"] == 64 and result["metadata"]["T_requested"] is None
+
+
+def test_loihi_calibrate_is_forwarded():
+    torch.manual_seed(0)
+    model = IFNet()
+    q = nc.compile(model, target="loihi", calibrate=True)["compiled_model"]
+    f = nc.compile(model, target="loihi", calibrate=False)["compiled_model"]
+    assert torch.equal(f.fc1.weight, model.fc1.weight)
+    assert not torch.equal(q.fc1.weight, model.fc1.weight)
+    levels = q.fc1.weight / (q.fc1.weight.abs().max() / 127)
+    assert torch.allclose(levels, levels.round(), atol=1e-4)
+
+
+@pytest.mark.parametrize("kwargs", [{"calibrate": True}, {"calibrate": False}])
+@pytest.mark.parametrize("target", ["gpu", "cpu"])
+def test_calibrate_rejected_where_unsupported(target, kwargs):
+    with pytest.raises(ValueError, match="calibrate"):
+        nc.compile(IFNet(), target=target, **kwargs)
+
+
+@pytest.mark.parametrize("kwargs", [{"percentile": 95.0}, {"calib_loader": [(torch.rand(1, 16), 0)]}])
+@pytest.mark.parametrize("target", ["gpu", "cpu", "loihi"])
+def test_unimplemented_options_are_rejected(target, kwargs):
+    with pytest.raises(ValueError, match="not implemented"):
+        nc.compile(IFNet(), target=target, **kwargs)
+
+
+@pytest.mark.parametrize("T", [0, -3, 2.5, True, "8"])
+def test_invalid_T_rejected(T):
+    with pytest.raises(ValueError):
+        nc.compile(IFNet(), target="cpu", T=T)
+
+
+def test_unknown_argument_rejected():
+    with pytest.raises(TypeError):
+        nc.compile(IFNet(), target="cpu", timesteps=8)
+
+
+def test_internal_time_model_T_must_match_declaration(tiny_snn):
+    with pytest.raises(ValueError, match="does not match"):
+        nc.compile(tiny_snn, target="cpu", T=T_STEPS + 1)
+    undeclared = TinyLeakySNN()
+    undeclared.neurocuda_timesteps = None
+    with pytest.raises(ValueError, match="own time loop"):
+        nc.compile(undeclared, target="cpu", T=T_STEPS)
+    assert nc.compile(undeclared, target="cpu")["metadata"]["T"] is None
+
+
+def test_validate_runs_T_steps_on_given_loader():
+    torch.manual_seed(0)
+    data = [(torch.rand(4, 16), torch.randint(0, 3, (4,))) for _ in range(2)]
+    result = nc.compile(IFNet(), target="cpu", T=6, validate=True, test_loader=data)
+    assert 0.0 <= result["metadata"]["accuracy"] <= 100.0

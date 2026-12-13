@@ -1,4 +1,6 @@
 """CPU Backend — Pure PyTorch inference, no GPU required. Edge deployment."""
+import copy
+
 import torch
 from typing import Any
 
@@ -15,11 +17,17 @@ class CPUBackend:
     def __init__(self):
         self.device = torch.device("cpu")
 
-    def compile(self, snn_model) -> Any:
-        """Move model to CPU, optimize for inference."""
-        snn_model.to(self.device)
-        snn_model.eval()
-        return snn_model
+    compile_options = ("T",)
+
+    def compile(self, snn_model, T=None) -> Any:
+        """Return an eval-mode copy of the model on this backend's device.
+
+        The caller's model is not modified. T, if given, becomes the default
+        T of run() for this compiled model.
+        """
+        compiled = copy.deepcopy(snn_model).to(self.device).eval()
+        compiled.neurocuda_T = T
+        return compiled
 
     def run(self, compiled_model, input_data, T=None, **run_kwargs):
         """Run SNN inference on CPU for T timesteps (see neurocuda.temporal).
