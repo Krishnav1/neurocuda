@@ -118,7 +118,7 @@ class IFNeuron(nn.Module):
             # Surrogate gradient enables BPTT through the spike
             spike = surrogate_spike(self.v, thresh, self.alpha)
         else:
-            spike = (self.v >= thresh).float()
+            spike = (self.v >= thresh).to(self.v.dtype)
 
         self.v = self.v - spike * thresh        # soft reset (subtractive)
         return spike * thresh
@@ -142,7 +142,7 @@ class _SurrogateGradient(torch.autograd.Function):
         thresh_t = threshold.detach().clone() if isinstance(threshold, torch.Tensor) else torch.tensor(float(threshold), device=v.device, dtype=v.dtype)
         ctx.save_for_backward(v, thresh_t)
         ctx.alpha = alpha
-        return (v >= threshold).float()
+        return (v >= threshold).to(v.dtype)
 
     @staticmethod
     def backward(ctx, grad_output):
@@ -200,7 +200,7 @@ class LIFNeuron(nn.Module):
         if self.training:
             spike = surrogate_spike(self.v, self.threshold, self.alpha)
         else:
-            spike = (self.v >= self.threshold).float()
+            spike = (self.v >= self.threshold).to(self.v.dtype)
 
         # Soft reset (subtract threshold for each spike)
         self.v = self.v - spike * self.threshold

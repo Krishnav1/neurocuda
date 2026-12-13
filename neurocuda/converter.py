@@ -21,6 +21,9 @@ import torch.nn as nn
 _device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
 from .models import QCFS, IFNeuron, LIFNeuron, reset_spiking, surrogate_spike
+from .temporal import run_snn
+
+DEFAULT_CONVERT_T = 16
 
 
 # ========================================================================
@@ -274,27 +277,36 @@ def _fine_tune_qcfs(qcfs_model, train_loader, test_loader, epochs,
 # IF Evaluation & Fine-Tuning
 # ========================================================================
 
-def _eval_if(if_model, test_loader, device):
-    """Evaluate IF model. Handles 5D temporal data via per-frame loop."""
+def _snn_forward(if_model, data, T, encoding, grad):
+    """One sequence through a stateful IF model.
+
+    5-D data (B, T_data, C, H, W) is genuine temporal input and is run frame by
+    frame with the existing 4-D/5-D-native handling (state reset first).
+    Static data (2-D/4-D) runs for exactly T steps via neurocuda.temporal.run_snn.
+    """
+    if data.dim() == 5:
+        reset_spiking(if_model)
+        return _forward_spiking(if_model, data, average=True)
+    return run_snn(if_model, data, T, encoding=encoding, grad=grad).output
+
+
+def _eval_if(if_model, loader, device, T=DEFAULT_CONVERT_T, encoding="analog"):
+    """Accuracy of a stateful IF model; static data runs for exactly T steps."""
     if_model.eval()
     correct, total = 0, 0
     with torch.no_grad():
-        for data, target in test_loader:
+        for data, target in loader:
             data, target = data.to(device), target.to(device)
-            B = data.size(0)
-            reset_spiking(if_model)
-            if data.dim() == 5:
-                out = _forward_spiking(if_model, data, average=False)
-            else:
-                out = if_model(data)
+            out = _snn_forward(if_model, data, T, encoding, grad=False)
             correct += (out.argmax(1) == target).sum().item()
-            total += B
+            total += data.size(0)
+    reset_spiking(if_model)
     return 100.0 * correct / total
 
 
 def _fine_tune_if(if_model, train_loader, test_loader, epochs,
-                  lr, device, verbose):
-    """Fine-tune IF model with BPTT. Handles 5D temporal data via per-frame loop."""
+                  lr, device, verbose, T=DEFAULT_CONVERT_T, encoding="analog"):
+    """Fine-tune IF model with BPTT over T steps (static data) or the frames (5-D data)."""
     criterion = nn.CrossEntropyLoss()
     trainable = [p for n, p in if_model.named_parameters() if 'thresh' not in n]
     opt = torch.optim.AdamW(trainable, lr=lr, weight_decay=1e-4)
@@ -307,22 +319,17 @@ def _fine_tune_if(if_model, train_loader, test_loader, epochs,
         if_model.train()
         for data, target in train_loader:
             data, target = data.to(device), target.to(device)
-            reset_spiking(if_model); opt.zero_grad()
-
-            if data.dim() == 5:
-                temporal_5d = True
-                out = _forward_spiking(if_model, data, average=True)
-            else:
-                temporal_5d = False
-                out = if_model(data)
-
+            opt.zero_grad()
+            temporal_5d = data.dim() == 5
+            out = _snn_forward(if_model, data, T, encoding, grad=True)
             loss = criterion(out, target)
             loss.backward()
             torch.nn.utils.clip_grad_norm_(if_model.parameters(), 1.0)
             opt.step()
+            reset_spiking(if_model)  # drop state and graph before the next batch
 
         if test_loader is not None:
-            acc = _eval_if(if_model, test_loader, device)
+            acc = _eval_if(if_model, test_loader, device, T, encoding)
             sched.step()
             if acc > best_acc: best_acc = acc; best_state = copy.deepcopy(if_model.state_dict())
             if verbose: print(f"  [IF FT {epoch+1}/{epochs}] Acc={acc:.2f}%"
@@ -340,7 +347,8 @@ def _fine_tune_if(if_model, train_loader, test_loader, epochs,
 
 def convert(ann_model, train_loader, test_loader=None,
             qcfs_epochs=5, if_epochs=5, strategy="auto",
-            channel_wise=True, device=None, verbose=True):
+            channel_wise=True, device=None, verbose=True,
+            T=DEFAULT_CONVERT_T, encoding="analog"):
     """Convert a trained ANN to a spiking neural network.
 
     Two-stage pipeline:
@@ -358,6 +366,11 @@ def convert(ann_model, train_loader, test_loader=None,
                       Improves accuracy on models with diverse channel activation ranges.
         device: torch device
         verbose: Print progress
+        T: Timesteps for IF fine-tuning and evaluation on static (2-D/4-D) data.
+           5-D temporal data uses its own frame count. Default 16.
+        encoding: Static input encoding for the IF stages: "analog" (constant
+           current) or "rate" (deterministic rate code, inputs in [0, 1]).
+           See neurocuda.temporal.
 
     Returns:
         snn_model: Converted SNN (IF neurons, stateful, binary spikes)
@@ -371,7 +384,7 @@ def convert(ann_model, train_loader, test_loader=None,
         print(f"neurocuda.convert: strategy={cs_label}{strategy}, "
               f"qcfs_ep={qcfs_epochs}, if_ep={if_epochs}")
 
-    stats = {"strategy": strategy, "channel_wise": channel_wise,
+    stats = {"strategy": strategy, "channel_wise": channel_wise, "T": T, "encoding": encoding,
              "qcfs_accuracy": None, "if_accuracy": None, "thresholds": []}
 
     ann_model = ann_model.to(device)
@@ -416,7 +429,7 @@ def convert(ann_model, train_loader, test_loader=None,
         if_model = if_model.to(device)  # Move new IF params to correct device
         if_model.eval()
         if test_loader:
-            stats["if_accuracy"] = _eval_if(if_model, test_loader, device)
+            stats["if_accuracy"] = _eval_if(if_model, test_loader, device, T, encoding)
         return if_model, stats
 
     # --- Stage 2: Build IF model ---
@@ -431,7 +444,7 @@ def convert(ann_model, train_loader, test_loader=None,
     if verbose: print("[3/3] IF fine-tune (BPTT + surrogate gradient)...")
     if_model, if_acc = _fine_tune_if(
         if_model, train_loader, test_loader, if_epochs,
-        lr=3e-3, device=device, verbose=verbose)
+        lr=3e-3, device=device, verbose=verbose, T=T, encoding=encoding)
     stats["if_accuracy"] = if_acc
 
     if_model.eval()

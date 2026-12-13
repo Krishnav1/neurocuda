@@ -18,6 +18,8 @@ import torch
 import numpy as np
 from typing import Any, Dict
 
+from ..temporal import run_snn, resolve_T
+
 
 class LoihiBackend:
     """Bit-accurate Loihi 2 simulator with energy estimation."""
@@ -74,26 +76,15 @@ class LoihiBackend:
                 return module.out_features
         return 10
 
-    def run(self, compiled_model, input_data, T: int = 64):
-        """Run SNN inference with Loihi 2 precision."""
-        from ..models import IFNeuron, LIFNeuron, reset_spiking
+    def run(self, compiled_model, input_data, T=None, **run_kwargs):
+        """Run the weight-quantised model for T timesteps (see neurocuda.temporal).
 
+        Static input of any shape (2-D vectors or 4-D images) runs for exactly T
+        steps. T defaults to the value given to nc.compile().
+        """
         compiled_model.to(input_data.device)
-        is_spiking = any(
-            isinstance(m, (IFNeuron, LIFNeuron)) for m in compiled_model.modules()
-        )
-        with torch.no_grad():
-            if is_spiking and input_data.dim() == 2:
-                reset_spiking(compiled_model)
-                acc = torch.zeros(
-                    input_data.size(0),
-                    self._out_features(compiled_model),
-                    device=input_data.device,
-                )
-                for _ in range(T):
-                    acc += compiled_model(input_data)
-                return acc / T
-            return compiled_model(input_data)
+        return run_snn(compiled_model, input_data,
+                       resolve_T(compiled_model, T), **run_kwargs).output
 
     def estimate_energy(self, model, input_shape=(1, 3, 32, 32), T=64) -> Dict:
         """
@@ -142,20 +133,20 @@ class LoihiBackend:
             "weight_bits": self.weight_bits,
         }
 
-    def benchmark(self, compiled_model, input_shape=(1, 3, 32, 32), T=64, iterations=50):
-        """Benchmark accuracy and estimate hardware energy."""
+    def benchmark(self, compiled_model, input_shape=(1, 3, 32, 32), T=None, iterations=50):
+        """Measure latency of one full inference (all T timesteps) and estimate energy."""
         import time
         dummy = torch.randn(*input_shape, device=next(compiled_model.parameters()).device)
+        T = resolve_T(compiled_model, T)
         compiled_model.eval()
-        with torch.no_grad():
-            for _ in range(5):
-                _ = compiled_model(dummy)
-            start = time.perf_counter()
-            for _ in range(iterations):
-                _ = compiled_model(dummy)
-            elapsed = time.perf_counter() - start
+        for _ in range(5):
+            _ = self.run(compiled_model, dummy, T)
+        start = time.perf_counter()
+        for _ in range(iterations):
+            _ = self.run(compiled_model, dummy, T)
+        elapsed = time.perf_counter() - start
 
-        energy_info = self.estimate_energy(compiled_model, input_shape, T)
+        energy_info = self.estimate_energy(compiled_model, input_shape, T if T is not None else 0)
         return {
             "device": "Loihi 2 (simulated)",
             "latency_ms_estimated": (elapsed / iterations) * 1000,

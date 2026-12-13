@@ -2,6 +2,8 @@
 import torch
 from typing import Any
 
+from ..temporal import run_snn, resolve_T
+
 
 class CPUBackend:
     """Runs SNN on CPU. Works everywhere. No CUDA needed."""
@@ -19,21 +21,25 @@ class CPUBackend:
         snn_model.eval()
         return snn_model
 
-    def run(self, compiled_model, input_data, T: int = 64):
-        """Run SNN inference on CPU."""
-        with torch.no_grad():
-            out = compiled_model(input_data.to(self.device))
-        return out
+    def run(self, compiled_model, input_data, T=None, **run_kwargs):
+        """Run SNN inference on CPU for T timesteps (see neurocuda.temporal).
 
-    def benchmark(self, compiled_model, input_shape=(1, 3, 32, 32), T=64, iterations=50):
-        """Measure CPU inference latency."""
+        T defaults to the value given to nc.compile(). run_kwargs (encoding,
+        input_mode, clip) are passed to neurocuda.temporal.run_snn.
+        """
+        return run_snn(compiled_model, input_data.to(self.device),
+                       resolve_T(compiled_model, T), **run_kwargs).output
+
+    def benchmark(self, compiled_model, input_shape=(1, 3, 32, 32), T=None, iterations=50):
+        """Measure CPU latency of one full inference (all T timesteps)."""
         import time
         dummy = torch.randn(*input_shape)
+        T = resolve_T(compiled_model, T)
         for _ in range(5):
-            _ = compiled_model(dummy)
+            _ = self.run(compiled_model, dummy, T)
         start = time.perf_counter()
         for _ in range(iterations):
-            _ = compiled_model(dummy)
+            _ = self.run(compiled_model, dummy, T)
         elapsed = time.perf_counter() - start
         return {
             "device": "cpu",
