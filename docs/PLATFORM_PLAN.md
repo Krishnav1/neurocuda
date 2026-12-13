@@ -1,5 +1,7 @@
 # NeuroCUDA Platform — Website, Demo, Dashboard
 
+> **⚠ Historical internal planning document (banner added in the 2026-12-13 documentation audit).** This file is preserved unchanged below as a record. It contains claims that were later found to be unsupported or incorrect, including "first pip-installable", "full test sets, 3 seeds" and competitor comparisons. It is **not** a statement of current project status. For current evidence status see [EVIDENCE_STATUS.md](EVIDENCE_STATUS.md).
+
 > Based on research of 100+ dev tool landing pages and HuggingFace Spaces best practices (2025-2026)
 
 ---

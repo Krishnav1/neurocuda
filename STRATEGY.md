@@ -1,5 +1,7 @@
 # NeuroCUDA — Comprehensive Strategic Plan (June 2026)
 
+> **⚠ Historical internal planning document (banner added in the 2026-12-13 documentation audit).** This file is preserved unchanged below as a record. It contains claims that were later found to be unsupported or incorrect, including "only pip-installable solution with verified results", "full test sets, ≥3 seeds" and "first to PyPI". It is **not** a statement of current project status. For current evidence status see [docs/EVIDENCE_STATUS.md](docs/EVIDENCE_STATUS.md).
+
 > **Methodology**: Based on research across 30+ sources covering market forecasts, hardware landscape, software ecosystem, competitive analysis, and developer pain points. All data from 2025-2026 publications.
 
 ---

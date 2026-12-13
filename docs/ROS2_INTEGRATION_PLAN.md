@@ -1,5 +1,7 @@
 # NeuroCUDA × ROS2 — Complete Integration Plan
 
+> **⚠ Historical internal planning document (banner added in the 2026-12-13 documentation audit).** This file is preserved unchanged below as a record. It contains claims that were later found to be unsupported or incorrect (ROS2 work is frozen; third-party figures and commands in this plan do not describe NeuroCUDA results). It is **not** a statement of current project status. For current evidence status see [EVIDENCE_STATUS.md](EVIDENCE_STATUS.md).
+
 > Based on deep research across 20+ papers, GitHub repos, ROS2 package index, and market data (June 2026)
 
 ---

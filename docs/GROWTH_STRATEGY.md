@@ -1,5 +1,9 @@
 # NeuroCUDA — Growth & Market Presence Strategy (June 2026)
 
+> **⚠ Historical internal planning document (banner added in the 2026-12-13 documentation audit).** This file is preserved unchanged below as a record. It contains claims that were later found to be unsupported or incorrect, including "results on real hardware" and "all numbers on full test sets, ≥3 seeds". It is **not** a statement of current project status. For current evidence status see [EVIDENCE_STATUS.md](EVIDENCE_STATUS.md).
+>
+> **Do not publish the draft posts in this document.** They repeat claims that have been withdrawn. Whether any of them were ever posted is unknown to the 2026-12 review.
+
 ## Current State Assessment
 
 **What we have:**

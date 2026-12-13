@@ -1,5 +1,7 @@
 # NeuroCUDA — Honest Assessment & Best Path Forward (June 2026)
 
+> **⚠ Historical internal planning document (banner added in the 2026-12-13 documentation audit).** This file is preserved unchanged below as a record. It contains claims that were later found to be unsupported or incorrect, including "verified lossless", "≤1.2% deviation", "70 tests" and Synfire "code written" (no Synfire code exists). It is **not** a statement of current project status. For current evidence status see [EVIDENCE_STATUS.md](EVIDENCE_STATUS.md).
+
 ## The Setup Mistake
 
 Spent time trying to install ROS2 on Windows/WSL. This was a distraction. ROS2 is a deployment middleware, not a development dependency. Correct setup would be native Ubuntu — not worth the time right now. The ROS2 package code is written and correct; testing it needs a proper Linux machine, which is a one-time setup, not a development blocker.

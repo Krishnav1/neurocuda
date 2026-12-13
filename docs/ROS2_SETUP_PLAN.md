@@ -1,5 +1,7 @@
 # NeuroCUDA × ROS2 — Complete Setup Plan
 
+> **⚠ Historical internal planning document (banner added in the 2026-12-13 documentation audit).** This file is preserved unchanged below as a record. It contains claims that were later found to be unsupported or incorrect (ROS2 work is frozen; tool-version statements were not re-checked). It is **not** a statement of current project status. For current evidence status see [EVIDENCE_STATUS.md](EVIDENCE_STATUS.md).
+
 ## Research Summary
 
 ROS2 Jazzy (latest, June 2026) runs on Ubuntu 24.04. The industry standard for ROS2 + GPU development is Docker with NVIDIA Container Toolkit. This is how NVIDIA's own Isaac ROS ships, and it's the recommended approach by every major robotics project in 2025-2026.
