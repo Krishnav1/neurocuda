@@ -46,27 +46,50 @@
 
 ## Project Identity
 
-**NeuroCUDA is a systems/tooling contribution.** A pip-installable compiler that takes PyTorch models and deploys them across GPU, CPU, Loihi 2 simulator, and FPGA through one API call.
+**NeuroCUDA is a systems/tooling contribution.** An experimental Python ANN→SNN conversion and deployment framework (use the source tree; the published PyPI 0.2.0 predates it and has known import/dependency limitations): it converts PyTorch models to spiking networks, runs them on software backends (GPU, CPU, an in-house Loihi-style simulator), and generates code or scripts for Loihi 2 (Lava), SpiNNaker, BrainScaleS-2 and FPGA. Execution of converted models on neuromorphic hardware is not demonstrated by the available evidence.
 
 **Goal:** Build an honest, working seed. NOT beat SOTA accuracy. NOT claim novel science.
 
-## Current State (July 17, 2026)
+## Current State (documentation audit against commit 6f575b3, 2026-12-13)
 
-### Real Numbers (full test set, need multi-seed verification)
-- MLP/MNIST: ANN 97.8%, SNN 97.4%, gap 0.4% (1 seed)
-- StrongCNN/CIFAR-10: ANN 80.4%, SNN 74.3%, gap 6.0% (1 seed, convert + FT)
-- SEW-ResNet/CIFAR-10: 67.7% at T=8 (direct SNN, 50 epochs, 1 seed)
-- ResNet/CIFAR-10: ANN 92.1%, SNN 70.1%, gap 22.0% (convert + FT, 1 seed)
+No result in this repository is a validated benchmark. See results/LEDGER.md and
+docs/EVIDENCE_STATUS.md. Historical records — do NOT cite as results:
+- Evaluation quality varies by record (subset vs full test set, seeds, test-set selection, provenance).
+- MLP/MNIST: SNN 97.4% (no artifact), 96.87% (results/compare_snntoolbox_mlp_mnist.json),
+  96.72% / 96.69% (results/lava_gate_l2.json) — 1 seed each, conflicting
+- StrongCNN/CIFAR-10: ANN 80.4%, SNN 74.3% (9,984 images, 1 seed, test-selected)
+- SEW-ResNet/CIFAR-10: 67.7% (9,984 images, 1 seed, best epoch on test; T recorded inconsistently)
+- ResNet/CIFAR-10 (examples/resnet_pipeline.py): ANN 92.1%, SNN 70.1% (768 images, 1 seed)
+- ResNet-18 SNN "94.61% ± 0.14%": historical derived figure (95.56 − 0.95), not measured.
+  A separate single-seed run recorded 87.34% (results/gate5_seed0_T32.txt). Neither is validated.
+- N-MNIST "99.88% ± 0.02%": 2,000-image subset, shared ANN checkpoint, test-set selection
 
-### What Works
-- Multi-backend deployment: GPU/CPU/Loihi ≤1.2% deviation
-- Loihi 2 bit-accurate validation: 0/256K spike deviations
-- BN folding: lossless
-- Post-conversion fine-tuning: +7-52% gain
-- **SpiNNaker-1 physical silicon CONFIRMED**: Job #420148, Manchester board 10.11.242.169 (SC&MP 4.0.0, 43 chips, 766 cores). Ran 2-neuron PyNN test, got "Neuron 0: 2 spikes / Neuron 1: 2 spikes / SUCCESS". Completed 2026/07/13 08:25:19. Results zip: 420148/reports.zip on EBRAINS drive.
+### Established (software only, narrow)
+- BN folding is exact for an adjacent Conv2d→BatchNorm2d pair
+- Official nir.NIRGraph export/import round trip for Linear + IF/LIF MLPs
+- Portable tests: 76 passed, 2 skipped (CPU; excludes test_compiler.py, test_loihi_bitaccurate.py)
 
-### Known Bugs
-- QCFS: λ frozen at ~1.0 for layers 1-2 (gradient/learning-rate bug)
+### Hardware
+- The available evidence does not show any NeuroCUDA-converted model running on a neuromorphic chip.
+- SpiNNaker-1: a typed summary (rEPORT 1/job420186_result.txt) reports that a hand-written
+  PyNN test network (two spike-source inputs, two output neurons) ran in jobs #420186
+  (2026-07-17) and #420148 (2026-07-13). Original logs and run.py were not available to the
+  2026-12 review. Not compiler output.
+- Loihi: in-house fixed-point simulator only; no execution with Lava or on physical Loihi is demonstrated by the available evidence.
+- BrainScaleS-2: earlier "chip 57" claim unverified; generated script cannot run (placeholders).
+- FPGA: RTL incomplete (no synapses); no synthesis report or bitstream found in the repository.
+- Energy: no verifiable physical energy measurements found in the reviewed repository; figures are analytical
+  estimates; the "49% reduction" figure is withdrawn (incorrect formula).
+
+### Known Bugs (NC-00 probes P1–P14; fixes belong to NC-01C / NC-01D)
+- compile() ignores T/calibrate/percentile; Loihi compile mutates caller weights
+- convert() IF evaluation runs 1 step on static data; best checkpoint chosen on test_loader
+- Threshold transfer misaligned; shared activation modules become one stateful IF
+- neurocuda/qcfs.py QCFS has no STE (zero gradient); models.QCFS uses an STE. The earlier
+  "λ frozen at ~1.0" bug is recorded as fixed (separate λ learning rate) in
+  results/gate3_results.md; not independently re-verified
+- finetune() crashes (backward through graph twice); reproduce.py energy formula wrong
+- SpiNNaker / BrainScaleS-2 / Lava generators not functionally equivalent
 - Weight normalization: destroys ANN accuracy (implementation error)
 - "Spike-density trap" and "QCFS non-generalization" are bugs, not discoveries
 

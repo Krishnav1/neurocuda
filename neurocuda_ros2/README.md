@@ -1,5 +1,7 @@
 # NeuroCUDA ROS2 — Spiking Neural Network Brain for Robots
 
+> **⚠ Frozen (banner added in the 2026-12-13 documentation audit).** ROS2, Gazebo and Foxglove work is frozen and was **not assessed** in the 2026-12 review. Performance and energy figures in this file are **unverified**. The energy figures are internally inconsistent ("91% less energy" vs "296×"); the "296×" value conflicts with the dense-energy floor in `benchmark_node.py`. The accuracy figures conflict with other records. Content below is preserved unchanged. See [docs/EVIDENCE_STATUS.md](../docs/EVIDENCE_STATUS.md).
+
 Put an SNN brain on any ROS2 robot. One command.
 
 ```

@@ -22,7 +22,7 @@
 
 | Product | Layer | What It Does | Status |
 |---------|-------|-------------|--------|
-| [**NeuroCUDA**](https://github.com/Krishnav1/neurocuda) | Infrastructure | PyTorch → Neuromorphic compiler. One-line ANN→SNN conversion. Multi-backend deployment (GPU, CPU, Loihi 2, FPGA). Industry's first pip-installable neuromorphic compiler. | `pip install neurocuda` · 94.61% SNN accuracy · MIT |
+| [**NeuroCUDA**](https://github.com/Krishnav1/neurocuda) | Infrastructure | Experimental PyTorch → SNN conversion toolkit. Software backends (GPU, CPU, Loihi-style simulator); experimental script generators for neuromorphic targets. Hardware execution of converted models not demonstrated by the available evidence. | Experimental · accuracy figures under re-evaluation · MIT |
 | [**FinInsight**](https://fininsight.in) | Intelligence | Automated market intelligence engine. Reads NSE/BSE/AMFI daily. Sector rotation, FII/DII flows, regime classification. 11+ years historical data. Zero human commentary. | Live · Updated daily |
 | [**Memoria**](https://memorias.in) | Social | Private photo & memory sharing. AI-organized journals. Collaborative albums. No public feed. No ads. No algorithms. Built on the opposite premise of social media. | Android · Live |
 
@@ -30,24 +30,22 @@
 
 ## 🧠 NeuroCUDA — The Infrastructure Layer
 
-The industry's first open-source, pip-installable compiler for neuromorphic hardware.
+An experimental, open-source PyTorch → spiking neural network conversion toolkit. Evidence status for every claim: [docs/EVIDENCE_STATUS.md](https://github.com/Krishnav1/neurocuda/blob/master/docs/EVIDENCE_STATUS.md).
 
 ```python
 import neurocuda as nc
-snn, stats = nc.convert(model, data)      # ANN → Spiking SNN (one line)
-snn_model = nc.hub.load("cnn-nmnist-snn") # Pre-converted models from HuggingFace
-nir_graph = nc.to_nir(snn, T=16)           # Export to Loihi 2, SpiNNaker, FPGA
+snn, stats = nc.convert(model, data)      # ANN → spiking SNN
+snn_model = nc.hub.load("cnn-nmnist-snn") # Hub registry (some entries not loadable yet)
+nir_graph = nc.to_nir(snn, T=16)           # Graph export (experimental)
 ```
 
 | Metric | Value |
 |--------|-------|
-| SNN Accuracy (NMNIST) | **99.88%** ± 0.02% — beats ANN |
-| SNN Accuracy (CIFAR-10, ResNet-18) | **94.61%** ± 0.14% |
-| Activation Sparsity | **93.7%** |
-| Backends | GPU, CPU, Loihi 2, FPGA, SpiNNaker (via NIR) |
+| Accuracy figures | Historical records under re-evaluation (evaluation quality varies: subsets, single seeds, test-set selection); see the repository |
+| Backends | Software: GPU, CPU, Loihi-style simulator. Experimental generators: Loihi 2 (Lava), SpiNNaker, BrainScaleS-2, FPGA |
 | PyPI Downloads | [![PyPI](https://img.shields.io/pypi/dm/neurocuda?color=blue)](https://pypi.org/project/neurocuda/) |
-| Models on HuggingFace | [![HF Models](https://img.shields.io/badge/🤗%20Hub-8%20models-yellow)](https://huggingface.co/Krishnav1234) |
-| Tests | 70 passing, 1.95s |
+| HuggingFace | [huggingface.co/Krishnav1234](https://huggingface.co/Krishnav1234) |
+| Tests | 76 passed, 2 skipped (portable CPU subset) |
 
 ---
 
@@ -78,7 +76,7 @@ Photo + Memory → AI Organization → Private Circle → Collaborative Album
 ## 🛠️ Tech Stack
 
 **Systems & Infrastructure:** Python · PyTorch · CUDA · ROS2 · Docker · NIR · Linux
-**Compilers & Hardware:** SNN Conversion · Neuromorphic (Loihi 2, SpiNNaker, FPGA) · QCFS · BPTT
+**Compilers & Hardware:** SNN Conversion · Neuromorphic targets (experimental) · QCFS · BPTT
 **Data & Intelligence:** Market Microstructure · Time Series · NSE/BSE/AMFI APIs · Regime Detection
 **Mobile & Web:** React Native · Expo · Node.js · MongoDB
 

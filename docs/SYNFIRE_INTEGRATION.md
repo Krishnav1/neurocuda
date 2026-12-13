@@ -1,5 +1,7 @@
 # NeuroCUDA × Synfire — Integration Plan
 
+> **⚠ Historical internal planning document (banner added in the 2026-12-13 documentation audit).** This file is preserved unchanged below as a record. It contains claims that were later found to be unsupported or incorrect (no Synfire integration code exists; per-model numbers in this plan do not match the hub registry and are not validated). It is **not** a statement of current project status. For current evidence status see [EVIDENCE_STATUS.md](EVIDENCE_STATUS.md).
+
 ## Research Summary (June 22, 2026)
 
 ### What Synfire Is

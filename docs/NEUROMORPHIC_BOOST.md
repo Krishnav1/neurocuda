@@ -1,5 +1,7 @@
 # Boosting the Neuromorphic Industry — What NeuroCUDA Can Do
 
+> **⚠ Historical internal planning document (banner added in the 2026-12-13 documentation audit).** This file is preserved unchanged below as a record. It contains claims that were later found to be unsupported or incorrect, including accuracy figures and power/cost comparisons. It is **not** a statement of current project status. For current evidence status see [EVIDENCE_STATUS.md](EVIDENCE_STATUS.md).
+
 > The neuromorphic industry today = GPUs in 2005. Powerful hardware, no software, nobody knows how to use it. NVIDIA solved it with CUDA. The industry needs its CUDA moment.
 
 ---
