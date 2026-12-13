@@ -44,8 +44,20 @@ All means are over three independently trained seeds, on the untouched 10,000-im
 
 1. **ANN:** `Linear(784, 100, bias=False) → ReLU → Linear(100, 10, bias=False)`.
    - PyTorch default initialisation.
-   - Adam, learning rate 1e-3, batch 128, cross-entropy, 20 epochs.
+   - Adam, learning rate 1e-3 (constant, no schedule: `ann_schedule = "constant"`), batch 128,
+     cross-entropy, 20 epochs.
    - The checkpoint kept is the epoch with the highest validation accuracy (earliest on a tie).
+   - How this recipe was chosen (validation data only, seeds 0–2, best validation epoch):
+
+     | Recipe | Validation accuracy per seed (%) | Mean ± sample std |
+     |---|---|---|
+     | 20 epochs, constant LR (kept) | 97.22, 97.22, 97.30 | 97.247 ± 0.046 |
+     | 40 epochs, cosine LR | 97.22, 97.28, 97.28 | 97.260 ± 0.035 |
+     | 30 epochs, cosine LR | 97.24, 97.18, 97.24 | 97.220 ± 0.035 |
+
+     The three means are within 0.04 pp of each other, below one sample std, so the sweep does
+     not separate them. The existing, cheapest recipe is kept rather than picking a winner
+     from noise. The recipe is frozen from here on.
 2. **Conversion:** `neurocuda.convert`, strategy `qcfs_if_ft`, `channel_wise=False`.
    - QCFS stage: ReLU becomes QCFS with L = 8 and initial λ = 2.0. 5 epochs, weight learning
      rate 1e-3, λ learning rate 5e-2. The best epoch is selected on validation.
