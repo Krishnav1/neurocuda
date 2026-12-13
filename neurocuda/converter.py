@@ -349,7 +349,8 @@ def _fine_tune_if(if_model, train_loader, test_loader, epochs,
 def convert(ann_model, train_loader, test_loader=None,
             qcfs_epochs=5, if_epochs=5, strategy="auto",
             channel_wise=True, device=None, verbose=True,
-            T=DEFAULT_CONVERT_T, encoding="analog", example_input=None):
+            T=DEFAULT_CONVERT_T, encoding="analog", example_input=None,
+            qcfs_lr=1e-3, qcfs_lambda_lr=5e-2, if_lr=3e-3):
     """Convert a trained ANN to a spiking neural network.
 
     Two-stage pipeline:
@@ -374,6 +375,11 @@ def convert(ann_model, train_loader, test_loader=None,
            See neurocuda.temporal.
         example_input: Optional input batch for the operation-contract probe;
            default: the first two samples of train_loader.dataset.
+        qcfs_lr: QCFS-stage learning rate for weights (default 1e-3).
+        qcfs_lambda_lr: QCFS-stage learning rate for the thresholds lambda
+           (default 5e-2; 0 freezes them).
+        if_lr: IF fine-tuning learning rate for weights (default 3e-3). IF
+           thresholds stay fixed during IF fine-tuning.
 
     Raises:
         UnsupportedOperationError: the model is outside the conversion contract
@@ -393,6 +399,7 @@ def convert(ann_model, train_loader, test_loader=None,
               f"qcfs_ep={qcfs_epochs}, if_ep={if_epochs}")
 
     stats = {"strategy": strategy, "channel_wise": channel_wise, "T": T, "encoding": encoding,
+             "learning_rates": {"qcfs": qcfs_lr, "qcfs_lambda": qcfs_lambda_lr, "if": if_lr},
              "qcfs_accuracy": None, "if_accuracy": None, "thresholds": []}
 
     ann_model = ann_model.to(device)
@@ -420,7 +427,7 @@ def convert(ann_model, train_loader, test_loader=None,
 
     qcfs_model, qcfs_acc = _fine_tune_qcfs(
         qcfs_model, train_loader, test_loader, qcfs_epochs,
-        lr_weight=1e-3, lr_lambda=5e-2, device=device, verbose=verbose)
+        lr_weight=qcfs_lr, lr_lambda=qcfs_lambda_lr, device=device, verbose=verbose)
     stats["qcfs_accuracy"] = qcfs_acc
 
     # Thresholds by layer name (effective QCFS clip point |lambda| + 1e-4)
@@ -455,7 +462,7 @@ def convert(ann_model, train_loader, test_loader=None,
     if verbose: print("[3/3] IF fine-tune (BPTT + surrogate gradient)...")
     if_model, if_acc = _fine_tune_if(
         if_model, train_loader, test_loader, if_epochs,
-        lr=3e-3, device=device, verbose=verbose, T=T, encoding=encoding)
+        lr=if_lr, device=device, verbose=verbose, T=T, encoding=encoding)
     stats["if_accuracy"] = if_acc
 
     if_model.eval()
