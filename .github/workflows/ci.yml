@@ -16,6 +16,7 @@ jobs:
     name: Tests (Python ${{ matrix.python-version }})
     runs-on: ubuntu-latest
     strategy:
+      fail-fast: false  # every Python version reports its own result
       matrix:
         python-version: ["3.10", "3.11", "3.12"]
     steps:
@@ -29,8 +30,7 @@ jobs:
       - name: Install dependencies
         run: |
           pip install --upgrade pip
-          pip install torch numpy pytest snntorch
-          pip install -e .
+          pip install -e ".[nir,dev]"
 
       - name: Run tests
         run: |
@@ -52,14 +52,13 @@ jobs:
 
       - name: Install linters
         run: |
-          pip install flake8 black isort
+          pip install flake8
 
-      - name: Check formatting (black)
-        run: black --check neurocuda/ tests/ || true
-
+      # Blocking: syntax errors, undefined names and similar errors that break code at run time.
+      # (Formatting is not checked; the code base has not been formatted.)
       - name: Lint (flake8)
         run: |
-          flake8 neurocuda/ --count --select=E9,F63,F7,F82 --show-source --statistics || true
+          flake8 neurocuda/ tests/ scripts/ examples/ *.py --count --select=E9,F63,F7,F82 --show-source --statistics
 
   # =========================================================================
   # ROS2 Build (Docker)
@@ -110,10 +109,29 @@ jobs:
       - name: Build package
         run: |
           pip install build twine
-          python -m build --wheel
+          python -m build
 
       - name: Check package
-        run: twine check dist/*
+        run: twine check --strict dist/*
+
+      - name: Check wheel contents
+        run: |
+          python - <<'PY'
+          import glob, zipfile
+          names = zipfile.ZipFile(glob.glob("dist/*.whl")[0]).namelist()
+          top = {n.split("/")[0] for n in names if not n.split("/")[0].endswith(".dist-info")}
+          assert top == {"neurocuda"}, f"unexpected top-level entries in wheel: {sorted(top)}"
+          print("wheel top-level entries:", sorted(top))
+          PY
+
+      - name: Install wheel in a clean environment and import outside the checkout
+        run: |
+          python -m venv /tmp/wheel-env
+          /tmp/wheel-env/bin/pip install --upgrade pip
+          /tmp/wheel-env/bin/pip install dist/*.whl
+          /tmp/wheel-env/bin/pip check
+          cd "$(mktemp -d)"
+          /tmp/wheel-env/bin/python -I -c "import neurocuda as nc, sys; assert 'site-packages' in nc.__file__; assert 'models' not in sys.modules; print('import OK', nc.__version__, sorted(nc.list_backends()))"
 
   # =========================================================================
   # Reproduce Benchmarks (quick)

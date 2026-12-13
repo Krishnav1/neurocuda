@@ -24,7 +24,7 @@ from neurocuda.converter import (
     _replace_activations_cs,
     _fold_batchnorms,
 )
-from models import QCFS, IFNeuron, LIFNeuron, reset_spiking
+from neurocuda.models import QCFS, IFNeuron, LIFNeuron, reset_spiking
 
 # Model definitions (duplicated from conftest for test independence)
 class SimpleCNN4D(nn.Module):

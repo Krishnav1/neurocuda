@@ -100,13 +100,7 @@ class SNNGraph:
         graph.metadata["T"] = T
 
         # Try importing model types
-        try:
-            from ..models import IFNeuron, LIFNeuron
-        except ImportError:
-            import sys, os
-            sys.path.insert(0, os.path.dirname(os.path.dirname(
-                os.path.dirname(os.path.abspath(__file__)))))
-            from models import IFNeuron, LIFNeuron
+        from .models import IFNeuron, LIFNeuron
 
         # Build in topological order by tracing through modules
         # named_modules() gives construction order which is usually topological

@@ -23,10 +23,7 @@ from .lava_utils import import_nir_to_lava, lava_available, nir_to_lava_availabl
 from .nir_bridge import audit_nir_params, nir_available, snn_to_nir_graph
 from .loihi import LoihiBackend
 
-try:
-    from models import IFNeuron, LIFNeuron, reset_spiking
-except ImportError:
-    from ..models import IFNeuron, LIFNeuron, reset_spiking  # type: ignore
+from ..models import IFNeuron, LIFNeuron, reset_spiking
 
 
 @dataclass

@@ -14,7 +14,7 @@ import torch
 # NeuroCUDA import
 try:
     import neurocuda as nc
-    from models import IFNeuron, LIFNeuron, reset_spiking
+    from neurocuda.models import IFNeuron, LIFNeuron, reset_spiking
     from neurocuda import hub as nc_hub
     NEUROCUDA_AVAILABLE = True
 except ImportError:

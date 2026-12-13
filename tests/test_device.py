@@ -21,7 +21,7 @@ from neurocuda.converter import (
     _transfer_qcfs_to_if,
     _fold_batchnorms,
 )
-from models import QCFS, IFNeuron, LIFNeuron
+from neurocuda.models import QCFS, IFNeuron, LIFNeuron
 
 # Model definitions for test independence
 class SimpleCNN4D(nn.Module):

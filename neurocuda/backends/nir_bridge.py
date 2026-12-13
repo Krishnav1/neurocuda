@@ -17,10 +17,7 @@ try:
 except ImportError:  # pragma: no cover - optional dep
     nir = None  # type: ignore
 
-try:
-    from models import IFNeuron, LIFNeuron
-except ImportError:
-    from ..models import IFNeuron, LIFNeuron  # type: ignore
+from ..models import IFNeuron, LIFNeuron
 
 
 def nir_available() -> bool:

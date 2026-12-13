@@ -135,7 +135,7 @@ class SpikeVizNode(Node):
     # ------------------------------------------------------------------
     def _publish_layer_info(self):
         """Publish one SnnSpikeEvent per spiking layer (static info)."""
-        from models import IFNeuron, LIFNeuron
+        from neurocuda.models import IFNeuron, LIFNeuron
         for name, module in self.model_loader.model.named_modules():
             if isinstance(module, (IFNeuron, LIFNeuron)):
                 neuron_type = "IF" if isinstance(module, IFNeuron) else "LIF"

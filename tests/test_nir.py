@@ -16,7 +16,7 @@ import sys, os
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from neurocuda import to_nir, convert
-from models import IFNeuron, QCFS
+from neurocuda.models import IFNeuron, QCFS
 
 # Model definition for test independence
 class SimpleCNN4D(nn.Module):

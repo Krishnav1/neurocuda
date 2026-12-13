@@ -20,15 +20,7 @@ from torch.utils.data import DataLoader
 
 from .backends import get_backend
 
-try:
-    from models import IFNeuron, LIFNeuron, reset_spiking
-except ImportError:
-    import sys
-    from pathlib import Path
-    _root = Path(__file__).resolve().parents[1]
-    if str(_root) not in sys.path:
-        sys.path.insert(0, str(_root))
-    from models import IFNeuron, LIFNeuron, reset_spiking
+from .models import IFNeuron, LIFNeuron, reset_spiking
 
 
 DEFAULT_BACKENDS = ("gpu", "cpu", "loihi", "loihi2_lava")

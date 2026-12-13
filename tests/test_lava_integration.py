@@ -13,7 +13,7 @@ import torch.nn as nn
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from models import IFNeuron, reset_spiking
+from neurocuda.models import IFNeuron, reset_spiking
 from neurocuda.backends.nir_bridge import audit_nir_params, nir_available, snn_to_nir_graph
 from neurocuda.backends.loihi2_lava import Loihi2LavaBackend
 from neurocuda.backends.lava_utils import lava_available

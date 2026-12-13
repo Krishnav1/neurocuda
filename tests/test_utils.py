@@ -16,7 +16,7 @@ import sys, os
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 from neurocuda import measure_sparsity, fold_batchnorm, energy_estimate, validate_snn
-from models import QCFS, IFNeuron, LIFNeuron, reset_spiking
+from neurocuda.models import QCFS, IFNeuron, LIFNeuron, reset_spiking
 
 # Model definitions (duplicated from conftest for test independence)
 class SimpleCNN4D(nn.Module):

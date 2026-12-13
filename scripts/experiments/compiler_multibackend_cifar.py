@@ -7,7 +7,17 @@ Proves: neurocuda.compile() produces identical results on all targets.
 ═══════════════════════════════════════════════════════════════════════════
 """
 import sys, os
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+# repository root (scripts/experiments/ -> ../..), so a checkout works without installing
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+import argparse
+_ap = argparse.ArgumentParser(description=__doc__.strip().splitlines()[1] if __doc__ else None)
+_ap.add_argument("--data-dir", default=os.environ.get("NEUROCUDA_DATA_DIR"),
+                 help="CIFAR-10 root (torchvision layout). Env: NEUROCUDA_DATA_DIR")
+_ap.add_argument("--checkpoint", default=os.environ.get("NEUROCUDA_CHECKPOINT"),
+                 help="ANN state_dict (cnn_stride2_best.pt). Env: NEUROCUDA_CHECKPOINT")
+ARGS = _ap.parse_args()
+if not ARGS.data_dir or not ARGS.checkpoint:
+    _ap.error("--data-dir and --checkpoint (or NEUROCUDA_DATA_DIR / NEUROCUDA_CHECKPOINT) are required")
 
 import torch, torch.nn as nn, snntorch as snn, numpy as np
 from snntorch import surrogate
@@ -23,8 +33,8 @@ print("=" * 60)
 BATCH, T_SNN = 128, 64
 te_tf = transforms.Compose([transforms.ToTensor(), transforms.Normalize((0.4914,0.4822,0.4465),(0.2023,0.1994,0.2010))])
 tr_tf = transforms.Compose([transforms.ToTensor(), transforms.Normalize((0.4914,0.4822,0.4465),(0.2023,0.1994,0.2010))])
-te_ds = datasets.CIFAR10("c:/neurocuda/data", train=False, download=False, transform=te_tf)
-tr_ds = datasets.CIFAR10("c:/neurocuda/data", train=True, download=False, transform=tr_tf)
+te_ds = datasets.CIFAR10(ARGS.data_dir, train=False, download=False, transform=te_tf)
+tr_ds = datasets.CIFAR10(ARGS.data_dir, train=True, download=False, transform=tr_tf)
 
 class CNN(nn.Module):
     def __init__(self):
@@ -37,7 +47,7 @@ class CNN(nn.Module):
         x=self.relu(self.b1(self.c1(x)));x=self.relu(self.b2(self.c2(x)))
         x=self.relu(self.b3(self.c3(x)));return self.fc(self.flat(self.avg(x)))
 
-ann=CNN();ann.load_state_dict(torch.load("c:/neurocuda/examples/cnn_stride2_best.pt"));ann.eval()
+ann=CNN();ann.load_state_dict(torch.load(ARGS.checkpoint, map_location="cpu"));ann.eval()
 def fold(conv,bn):
     if conv.bias is None:conv.bias=nn.Parameter(torch.zeros(conv.out_channels))
     s=bn.weight/torch.sqrt(bn.running_var+bn.eps)
@@ -135,3 +145,7 @@ print(f"  ✅ Loihi 2 backend: working (Loihi-GPU diff: {diff_loihi_gpu:.4f})")
 print(f"  ✅ Energy estimation: {e['energy_ratio']:.0f}x savings vs GPU")
 print(f"  ✅ neurocuda.compile() → multi-backend deployment")
 print(f"{'='*60}")
+
+# Exit status reflects the criteria this script prints (historical script criteria,
+# not validated thresholds): GPU-CPU max diff < 0.1 and Loihi-GPU max diff < 2.0.
+sys.exit(0 if (diff_gpu_cpu < 0.1 and diff_loihi_gpu < 2.0) else 1)

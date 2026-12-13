@@ -17,10 +17,20 @@ References:
   - Davies et al., "Loihi 2: A Neuromorphic Manycore Processor"
   - Lava DL NetX quantization documentation
 
-RUN: python tests/test_loihi_bitaccurate.py
+RUN: python scripts/experiments/loihi_fixedpoint_cifar.py --data-dir DIR --checkpoint FILE
 ═══════════════════════════════════════════════════════════════════════════
 """
+import os, sys
 import torch, torch.nn as nn, snntorch as snn, numpy as np
+import argparse
+_ap = argparse.ArgumentParser(description=__doc__.strip().splitlines()[1] if __doc__ else None)
+_ap.add_argument("--data-dir", default=os.environ.get("NEUROCUDA_DATA_DIR"),
+                 help="CIFAR-10 root (torchvision layout). Env: NEUROCUDA_DATA_DIR")
+_ap.add_argument("--checkpoint", default=os.environ.get("NEUROCUDA_CHECKPOINT"),
+                 help="ANN state_dict (cnn_stride2_best.pt). Env: NEUROCUDA_CHECKPOINT")
+ARGS = _ap.parse_args()
+if not ARGS.data_dir or not ARGS.checkpoint:
+    _ap.error("--data-dir and --checkpoint (or NEUROCUDA_DATA_DIR / NEUROCUDA_CHECKPOINT) are required")
 from snntorch import surrogate
 from torch.utils.data import DataLoader, Subset
 from torchvision import datasets, transforms
@@ -52,14 +62,14 @@ def to_fixed(v, bits):
 # Load our trained SNN
 # ═══════════════════════════════════════════════════════════
 BATCH, T_SNN = 256, 64
-DEV = torch.device("cuda")
+DEV = torch.device(os.environ.get("NEUROCUDA_DEVICE", "cuda"))  # this experiment was written for CUDA
 
 te_tf = transforms.Compose([transforms.ToTensor(),
     transforms.Normalize((0.4914, 0.4822, 0.4465), (0.2023, 0.1994, 0.2010))])
 tr_tf = transforms.Compose([transforms.ToTensor(),
     transforms.Normalize((0.4914, 0.4822, 0.4465), (0.2023, 0.1994, 0.2010))])
-te_ds = datasets.CIFAR10("c:/neurocuda/data", train=False, download=False, transform=te_tf)
-tr_ds = datasets.CIFAR10("c:/neurocuda/data", train=True, download=False, transform=tr_tf)
+te_ds = datasets.CIFAR10(ARGS.data_dir, train=False, download=False, transform=te_tf)
+tr_ds = datasets.CIFAR10(ARGS.data_dir, train=True, download=False, transform=tr_tf)
 
 class CNN(nn.Module):
     def __init__(self):
@@ -72,7 +82,7 @@ class CNN(nn.Module):
         x=self.relu(self.b1(self.c1(x)));x=self.relu(self.b2(self.c2(x)))
         x=self.relu(self.b3(self.c3(x)));return self.fc(self.flat(self.avg(x)))
 
-ann=CNN();ann.load_state_dict(torch.load("c:/neurocuda/examples/cnn_stride2_best.pt",map_location=DEV));ann=ann.to(DEV);ann.eval()
+ann=CNN();ann.load_state_dict(torch.load(ARGS.checkpoint,map_location=DEV));ann=ann.to(DEV);ann.eval()
 def fold(conv,bn):
     if conv.bias is None:conv.bias=nn.Parameter(torch.zeros(conv.out_channels))
     s=bn.weight/torch.sqrt(bn.running_var+bn.eps)
