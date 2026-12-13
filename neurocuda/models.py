@@ -59,6 +59,13 @@ class QCFS(nn.Module):
             self.thresh = nn.Parameter(torch.tensor(float(thresh_init)))
         self.L = L
 
+    def effective_threshold(self):
+        """The clip point QCFS actually uses: |lambda| + 1e-4 (detached).
+
+        This is the threshold an IF neuron needs to reproduce this activation.
+        """
+        return self.thresh.detach().abs() + 1e-4
+
     def forward(self, x):
         # Guard against non-positive thresholds during training.
         thresh = self.thresh.abs() + 1e-4
