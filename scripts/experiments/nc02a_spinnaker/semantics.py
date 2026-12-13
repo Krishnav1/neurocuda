@@ -144,10 +144,15 @@ def worst_case_bounds(w1, theta, w2, T, unrolled):
 def unrolled_exact(w1, theta, w2, a, bounds: Bounds):
     """Option A1: built-in IF_curr_delta made memoryless (exp_TC = 0, R = 1, V_rest = theta/2),
     fed through delay lines d = 1..T so that at the evaluation tick of step tau it receives
-    sum_{k<=tau} W1 a(k) plus self-inhibition theta * N(tau-1) (delays 1..T-1). The membrane
-    potential of the soft-reset IF is reconstructed exactly each tick; the hard reset of the
-    hardware neuron has no effect because the next tick overwrites V. Output: memoryless
-    unit with delay lines 1..T summing theta*W2*s(k) at one readout tick (no threshold)."""
+    sum_{k<=tau} W1 a(k) plus self-inhibition theta * N(tau-1) (delays 1..T-1). In ideal
+    arithmetic this equals the soft-reset IF membrane at every step (mathematical
+    equivalence of the construction); the hard reset of the hardware neuron has no effect
+    because the next tick overwrites V. This function evaluates the *quantised* version
+    (16-bit weight words, s16.15 threshold and V_rest, self-inhibition on the inhibitory
+    receptor grid), which is not bit-exact against float C7. Output: memoryless unit with
+    delay lines 1..T summing theta*W2*s(k) at one readout tick (no threshold).
+    It covers the intended T-step window of isolated samples only; the continuous tick
+    stream (residual activity, spacing) is modelled by stream_reference.py."""
     T, B = a.shape[:2]
     sh = bounds.shifts()
     p1, n1 = split_signed(w1)

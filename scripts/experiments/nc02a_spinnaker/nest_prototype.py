@@ -1,6 +1,6 @@
 """NC-02A: independent NEST 3.10 check of the SpiNNaker deployment constructions.
 
-Option A (exact semantics with built-in neurons only): the C7 soft-reset IF is
+Option A (built-in neurons only; mathematically equivalent to the ideal T-step network): the C7 soft-reset IF is
 re-expressed over the finite horizon T as a *memoryless* threshold unit
 (iaf_psc_delta with tau_m -> 0, so V = E_L + this tick's delta input) fed through
 delay lines d = 1..T (it sees sum_{k<=tau} W1 a(k) at the evaluation tick of step
